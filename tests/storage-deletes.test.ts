@@ -34,8 +34,8 @@ async function freshB2() {
   return mod.createB2Bucket({ keyId: 'k', applicationKey: 'a', bucketId: 'bkt', bucketName: 'name' }) as unknown as FileIdBucket;
 }
 
-const deleteCalls = (calls: Array<{ url: string }>) => calls.filter((c) => c.url.endsWith('/b2_delete_file_version'));
-const listCalls = (calls: Array<{ url: string }>) => calls.filter((c) => c.url.endsWith('/b2_list_file_names'));
+const deleteCalls = (calls: Array<{ url: string; body: any }>) => calls.filter((c) => c.url.endsWith('/b2_delete_file_version'));
+const listCalls = (calls: Array<{ url: string; body: any }>) => calls.filter((c) => c.url.endsWith('/b2_list_file_names'));
 
 describe('B2 adapter: deleting files', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -48,7 +48,7 @@ describe('B2 adapter: deleting files', () => {
     expect(listCalls(calls)).toHaveLength(0);
     expect(deleteCalls(calls)).toHaveLength(2);
     expect(calls.filter((c) => !c.url.endsWith('/b2_authorize_account'))).toHaveLength(2); // 2 files, 2 calls
-    expect(deleteCalls(calls)[0].body).toEqual({ fileName: expect.any(String), fileId: expect.any(String) });
+    expect(deleteCalls(calls)[0]!.body).toEqual({ fileName: expect.any(String), fileId: expect.any(String) });
   });
 
   it('an older file without an id still works (lookup by the plain key, then delete)', async () => {
@@ -58,8 +58,8 @@ describe('B2 adapter: deleting files', () => {
     const b2 = await freshB2();
     const res = await b2.deleteFileVersions([{ key: 'media_old', fileId: null }]);
     expect(res.deleted).toEqual(['media_old']);
-    expect(listCalls(calls)[0].body.startFileName).toBe('media_old'); // not percent-encoded
-    expect(deleteCalls(calls)[0].body).toEqual({ fileName: 'media_old', fileId: 'fid_old' });
+    expect(listCalls(calls)[0]!.body.startFileName).toBe('media_old'); // not percent-encoded
+    expect(deleteCalls(calls)[0]!.body).toEqual({ fileName: 'media_old', fileId: 'fid_old' });
   });
 
   it('a file that is already gone counts as deleted', async () => {
