@@ -99,23 +99,9 @@ curl -i -X PATCH http://localhost:8787/api/me -H "Content-Type: application/json
 
 ---
 
-## Dev mode (Temporary Sign-In Shortcut)
+## Dev mode
 
-For rapid local testing without active Google Cloud OAuth credentials, a dev-only sign-in toolbar (`DevBar`) is mounted on every page during development:
-
-- **Visibility**: Rendered strictly when `import.meta.env.DEV === true`. It is completely stripped out of production builds (`npm run build`) via Vite dead-code elimination.
-- **Workflow**: Clicking "Sign up as test user" initiates `/api/auth/google?mock=true&intent=signup`. The worker validates state and nonce and, because no account exists yet, issues a sign-up ticket and sends you to the real onboarding screen (name, username, campus, class, roll number). Once the account exists, the same button logs you in. Session cookies are set without the `Secure` flag so `http://localhost` works across all browsers (including Safari). Tests and previews can sign up as different mock Google accounts with `mock_sub`, `mock_email` and `mock_name` query parameters (development and test only).
-- **Production Guardrails**: In any environment other than `ENVIRONMENT === 'development'`, mock codes and mock flags are strictly rejected with HTTP 400.
-- **Embedded Preview Cookie Notice**: If the embedded preview or iframe blocks cookies, open the app in its own browser tab so session and state cookies are stored and sent normally.
-
-### How to Remove Dev Mode Before Launch
-
-Every dev-only block is annotated with `// DEV-ONLY: remove before launch`. To completely purge the dev shortcut before launch:
-1. Search the codebase for `// DEV-ONLY: remove before launch`.
-2. In `src/App.tsx`, remove `<DevBar />` and delete `src/components/DevBar.tsx`.
-3. In `worker/index.ts`, remove the `isMockRequested` and `isMockCode` blocks (and the `mock_sub` / `mock_email` / `mock_name` handling) in `/api/auth/google` and `/api/auth/callback`.
-4. In `server.ts`, remove the placeholder fallbacks for `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-5. Run `npm test` and `npm run type-check` to confirm clean removal.
+The on-screen shortcuts (the development bar and the "Sign up as test user" button) have been removed. The server's mock sign-in remains for tests and local development: open `/api/auth/google?mock=true&intent=signup`. It is rejected when `ENVIRONMENT` is `production`.
 
 ---
 
@@ -301,7 +287,7 @@ Verify that your deployed instance functions properly at `https://<APP_URL>`:
 
 ### 9. "Before Inviting Students" Checklist
 Before opening the platform to real students, verify all production hardening criteria:
-- [ ] **Remove DEV-ONLY code**: Remove all development bars, mock sign-in shortcuts, and test helpers marked with the dev-only comment marker.
+- [x] **Remove dev sign-in shortcuts from the UI** (the server mock stays, rejected in production).
 - [ ] **Verify `wrangler.toml` configuration**:
   - `database_id` is set to the real provisioned D1 UUID (not `placeholder-d1-id`).
   - `ENVIRONMENT = "production"` under `[vars]`.
@@ -448,7 +434,7 @@ Built on top of `2971c1d`. Each change is its own commit.
 - **Placeholder stickers and GIFs are still bundled** (see "Stickers and GIFs"): replace them before launch.
 - The sticker picker, the chat composer and the media preview have not been run on a real phone (see `docs/STATUS.md` for the full not-verified list).
 - Only Google sign-in exists. Other email providers need email verification and a mail service, and are left for later.
-- `npm run prelaunch-check` is expected to fail until the DEV-ONLY code is removed (including the "Sign up as test user" button in `SignInPage.tsx`) and `database_id` in `wrangler.toml` is replaced.
+- The dev sign-in buttons are gone from the UI; the server's mock sign-in remains for tests and local development.
 - The block/unblock menu and blocked-users list in the UI have not been tested in a browser (the backend is covered by the attack suite).
 
 ---

@@ -25,8 +25,6 @@ import { InstallBanner } from './components/InstallBanner.tsx';
 import { OfflineBanner } from './components/OfflineBanner.tsx';
 import { saveLastMe, loadLastMe, clearLastMe } from './lib/last-session.ts';
 import { AcademicBanner } from './components/AcademicBanner.tsx';
-// DEV-ONLY: remove before launch
-import { DevBar } from './components/DevBar.tsx';
 
 /** What the OAuth callback asked for, read once from the URL (/?signup=1 or /?auth=no_account). */
 function readAuthRedirect(): { signup: boolean; notice: SignInNotice | null } {
@@ -354,8 +352,6 @@ export default function App() {
           />
         )}
 
-        {/* DEV-ONLY: remove before launch */}
-        <DevBar currentUser={currentUser} onLogout={handleLogout} />
       </div>
       </div>
     </div>

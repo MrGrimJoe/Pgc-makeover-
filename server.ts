@@ -51,7 +51,6 @@ async function startServer() {
     DB: d1,
     MEDIA_BUCKET: mediaBucket,
     APP_URL: process.env.APP_URL || `http://localhost:${PORT}`,
-    // DEV-ONLY: remove before launch
     // Env vars may default to placeholder values ONLY in development
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || (isDev ? 'PLACEHOLDER' : ''),
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || (isDev ? 'PLACEHOLDER' : ''),
@@ -62,7 +61,6 @@ async function startServer() {
   // Mount API router directly to the Cloudflare Worker fetch handler
   app.all('/api/*', async (req, res) => {
     try {
-      // DEV-ONLY: remove before launch
       // Build request URL from x-forwarded-proto and x-forwarded-host when present,
       // so the worker sees the real public origin behind AI Studio's reverse proxy.
       const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol;

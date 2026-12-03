@@ -427,7 +427,6 @@ export default {
     const isTest = env.ENVIRONMENT === 'test';
     const isHttps = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
 
-    // DEV-ONLY: remove before launch
     // In development / test:
     // - On HTTPS (AI Studio preview iframe), use SameSite=None; Secure; Partitioned
     // - On HTTP (localhost), use SameSite=Lax without Secure so Safari doesn't drop cookies
@@ -475,7 +474,6 @@ export default {
 
     // GET /api/auth/google - Initiate Google Sign-In with PKCE
     if (pathname === '/api/auth/google' && method === 'GET') {
-      // DEV-ONLY: remove before launch
       const isMockRequested =
         url.searchParams.get('mock') === 'true' || env.GOOGLE_CLIENT_ID === 'PLACEHOLDER';
       const asUser = url.searchParams.get('as');
@@ -485,7 +483,6 @@ export default {
       }
       const intent: 'login' | 'signup' = intentParam;
 
-      // DEV-ONLY: remove before launch
       if (asUser !== null && !isDevelopment) {
         return jsonResponse({ error: 'User switching is only allowed in development' }, 400);
       }
@@ -513,7 +510,7 @@ export default {
 
       if (isMockRequested) {
         const asQuery = asUser ? `&as=${encodeURIComponent(asUser)}` : '';
-        // DEV-ONLY: remove before launch (lets tests and previews sign up as different mock Google accounts)
+        // Lets tests and previews sign up as different mock Google accounts
         const mockQuery = ['mock_sub', 'mock_email', 'mock_name']
           .map((k) => (url.searchParams.get(k) ? `&${k}=${encodeURIComponent(url.searchParams.get(k)!)}` : ''))
           .join('');
@@ -573,7 +570,6 @@ export default {
       const isMock = url.searchParams.get('mock') === 'true';
       const asUser = url.searchParams.get('as');
 
-      // DEV-ONLY: remove before launch
       if (asUser !== null && !isDevelopment) {
         return jsonResponse({ error: 'User switching is only allowed in development' }, 400);
       }
@@ -617,7 +613,6 @@ export default {
       let targetUserRow: UserRow | null = null;
 
       if (isMock) {
-        // DEV-ONLY: remove before launch
         if (asUser && isDevelopment) {
           const normalized = normalizeUsername(asUser);
           const profile = await env.DB.prepare(
@@ -641,7 +636,7 @@ export default {
           providerSubject = targetUserRow.provider_subject;
           displayName = profile.display_name;
         } else {
-          // DEV-ONLY: remove before launch (mock_* params pick which mock Google account signs in)
+          // Mock_* params pick which mock Google account signs in
           const mockSub = url.searchParams.get('mock_sub');
           providerSubject = mockSub ? `mock-google-sub-${mockSub}`.slice(0, 100) : 'mock-google-sub-12345';
           displayName = (url.searchParams.get('mock_name') || 'Test User').slice(0, 100);

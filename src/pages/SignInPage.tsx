@@ -80,10 +80,9 @@ export const AppealForm: React.FC = () => {
 export const SignInPage: React.FC<SignInPageProps> = ({ notice = null }) => {
   const [loading, setLoading] = useState<string | null>(null);
 
-  const start = (intent: 'login' | 'signup', mock = false) => {
-    setLoading(`${intent}${mock ? '-mock' : ''}`);
+  const start = (intent: 'login' | 'signup') => {
+    setLoading(intent);
     const params = new URLSearchParams({ intent });
-    if (mock) params.set('mock', 'true');
     window.location.href = `/api/auth/google?${params.toString()}`;
   };
 
@@ -124,17 +123,6 @@ export const SignInPage: React.FC<SignInPageProps> = ({ notice = null }) => {
             <span>{loading === 'signup' ? 'Connecting...' : 'Sign up with Google'}</span>
           </button>
 
-          {/* DEV-ONLY: remove before launch */}
-          {import.meta.env.DEV && (
-            <button
-              type="button"
-              onClick={() => start('signup', true)}
-              disabled={loading !== null}
-              className="w-full min-h-[44px] px-4 rounded-[8px] border border-[var(--line,#E8EBF0)] bg-[var(--bg,#fff)] text-[var(--muted,#5B6577)] text-[0.866667rem] font-medium flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              <span>{loading === 'signup-mock' ? 'Signing up...' : 'Sign up as test user'}</span>
-            </button>
-          )}
         </div>
 
         <p className="text-[0.8rem] text-[var(--muted,#5B6577)]">
