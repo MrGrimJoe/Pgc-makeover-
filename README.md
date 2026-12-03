@@ -1,3 +1,13 @@
+## Find orphaned files in B2 (dry run, deletes nothing)
+
+Lists `media_` and `thumb_` files in Backblaze B2 that no row in the live database points to.
+
+1. Apply migration 018 and deploy: `npm run db:migrate:remote`, then `npm run deploy`.
+2. Sign in to wrangler: `npx wrangler login`.
+3. Set `B2_KEY_ID`, `B2_APPLICATION_KEY` and `B2_BUCKET_ID` in your terminal (never commit them).
+4. Run: `npx tsx scripts/find-orphans.mts`
+5. Check the list in `backups/orphans.json` before deleting anything.
+
 # DialtoneApp (Cloudflare-Starter) - Milestone 1 Foundation
 
 Milestone 1 foundation for Dialtone, built with React, strict TypeScript, Vite, Cloudflare Workers, Cloudflare D1 (SQLite), and Cloudflare R2.
