@@ -1,4 +1,3 @@
-import { createB2Bucket } from './db/b2-bucket.ts';
 import type { ExecutionContext, D1PreparedStatement, ScheduledController, D1Database } from '@cloudflare/workers-types';
 import type {
   Env,
@@ -53,7 +52,7 @@ import { checkRateLimit } from './rate-limit.ts';
 import { isBlockedBetween, canSendDmTo } from './permissions.ts';
 import { validateStickerKey, listFavoriteKeys, addFavorite, removeFavoriteKey } from './stickers.ts';
 import { bundledKind } from '../shared/sticker-keys.ts';
-import { loadMediaItem, handleUpload, serveMedia, deleteOwnMedia, listLibrary, addToLibrary, removeFromLibrary, forwardMessage } from './media.ts';
+import { loadMediaItem, handleUpload, serveMedia, deleteOwnMedia, listLibrary, addToLibrary, removeFromLibrary, forwardMessage, ensureMediaBucket, deleteStoredObjects, queueStorageDeleteStatements, drainPendingStorageDeletes, type StoredObjectRef } from './media.ts';
 import { runPostLifecycleExpiry, deletePostAndMedia } from './jobs/expiry.ts';
 import { hydratePolls } from './polls.ts';
 import { getSpamLockUntil } from './spam-lock.ts';
@@ -398,6 +397,9 @@ export default {
   async scheduled(_event: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     // Each job on its own: if expiry stops early (the free plan allows 50 D1 queries per run), trends still run,
     // and the next hourly run picks the rest of the expiry work up.
+    // The storage bucket is built here too: only fetch used to build it, so the cron run had none and never
+    // removed an expired post's files from B2.
+    ensureMediaBucket(env);
     try {
       await runPostLifecycleExpiry(env);
     } catch (err) {
@@ -408,17 +410,15 @@ export default {
     } catch (err) {
       console.error('[cron] trends failed', err instanceof Error ? err.message : err);
     }
+    try {
+      await drainPendingStorageDeletes(env);
+    } catch (err) {
+      console.error('[cron] storage deletes failed', err instanceof Error ? err.message : err);
+    }
   },
 
   async fetch(request: Request, env: Env, _ctx?: ExecutionContext): Promise<Response> {
-    if (!env.MEDIA_BUCKET && env.B2_KEY_ID && env.B2_APPLICATION_KEY && env.B2_BUCKET_ID) {
-      env.MEDIA_BUCKET = createB2Bucket({
-        keyId: env.B2_KEY_ID,
-        applicationKey: env.B2_APPLICATION_KEY,
-        bucketId: env.B2_BUCKET_ID,
-        bucketName: env.B2_BUCKET_NAME || 'pgc-backrooms',
-      });
-    }
+    ensureMediaBucket(env);
     try {
       const url = new URL(request.url);
       const pathname = url.pathname;
@@ -1201,45 +1201,40 @@ export default {
 
       const userId = auth.user.id;
 
-      // Collect all R2 keys for this user (own media and message attachments)
-      const keysToDelete = new Set<string>();
-
-      const userMedia = await env.DB.prepare('SELECT object_key FROM media WHERE owner_id = ?')
-        .bind(userId)
-        .all<{ object_key: string }>();
-
-      if (userMedia.results) {
-        for (const m of userMedia.results) {
-          keysToDelete.add(m.object_key);
+      // Every stored file of this person: own media AND message attachments, each with its thumbnail.
+      // (The thumbnails used to be left out, so they stayed in storage after the account was gone.)
+      type MediaFileRow = { object_key: string; file_id: string | null; thumb_object_key: string | null; thumb_file_id: string | null };
+      const refsByKey = new Map<string, StoredObjectRef>();
+      const addRefs = (rows: MediaFileRow[] | undefined) => {
+        for (const m of rows ?? []) {
+          refsByKey.set(m.object_key, { key: m.object_key, fileId: m.file_id });
+          if (m.thumb_object_key) refsByKey.set(m.thumb_object_key, { key: m.thumb_object_key, fileId: m.thumb_file_id });
         }
-      }
+      };
+
+      const userMedia = await env.DB.prepare('SELECT object_key, file_id, thumb_object_key, thumb_file_id FROM media WHERE owner_id = ?')
+        .bind(userId)
+        .all<MediaFileRow>();
+      addRefs(userMedia.results);
 
       try {
         const msgMedia = await env.DB.prepare(`
-          SELECT m.object_key FROM media m
+          SELECT m.object_key, m.file_id, m.thumb_object_key, m.thumb_file_id FROM media m
           JOIN message_media mm ON mm.media_id = m.id
           JOIN messages msg ON msg.id = mm.message_id
           WHERE msg.sender_id = ?
-        `).bind(userId).all<{ object_key: string }>();
-
-        if (msgMedia.results) {
-          for (const m of msgMedia.results) {
-            keysToDelete.add(m.object_key);
-          }
-        }
+        `).bind(userId).all<MediaFileRow>();
+        addRefs(msgMedia.results);
       } catch {
         // Table might not exist in some migrations
       }
 
-      if (env.MEDIA_BUCKET && keysToDelete.size > 0) {
-        for (const key of keysToDelete) {
-          try {
-            await env.MEDIA_BUCKET.delete(key);
-          } catch {
-            // Ignore R2 error on account purge
-          }
-        }
-      }
+      // Remove what fits in this run's call budget. Anything B2 refuses, or that does not fit, is written to the
+      // queue in the same batch that deletes the rows, so the hourly job finishes the work and nothing is orphaned.
+      const allRefs = [...refsByKey.values()];
+      const outcome = await deleteStoredObjects(env, allRefs);
+      const gone = new Set(outcome.deleted);
+      const leftovers = allRefs.filter((r) => !gone.has(r.key));
 
       const batchStatements: D1PreparedStatement[] = [
         env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
@@ -1257,6 +1252,7 @@ export default {
         // Table may not exist
       }
 
+      if (leftovers.length > 0) batchStatements.push(...queueStorageDeleteStatements(env.DB, leftovers, new Date().toISOString()));
       batchStatements.push(
         env.DB.prepare('DELETE FROM media WHERE owner_id = ?').bind(userId),
         env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId)

@@ -19,6 +19,7 @@ Limits checked against Cloudflare's docs on 2026-10-26. Check again before launc
 4. Bound parameters: at most 100 per query. Anything that takes a list from the user needs a cap. Never bind the whole block list or a whole candidate pool: use `BLOCKED_SUBQUERY` in `worker/index.ts` (it takes the viewer's id twice) and ask for post ids in chunks of 90. `tests/ranked-feed-many-blocks.test.ts` runs the feed on a database that enforces the limit.
 5. Do not compress in the Worker. Cloudflare compresses responses at the edge, and Worker CPU is only 10 ms.
 6. Hashed build files are cached for a year (`public/_headers`). New unhashed static files need their own rule.
+7. Outbound calls (every `fetch` to B2 or anywhere else) are limited to 50 per Worker run. Never delete files in a loop with more than one call per file: use `deleteStoredObjects` in `worker/media.ts` (one call per file by B2 file id, stops at 35 calls and hands the rest back). Whatever is left goes into `pending_storage_deletes`, and the hourly job removes it. The hourly job needs its own bucket: call `ensureMediaBucket(env)` at the start of any new entry point (`fetch` and `scheduled` both do).
 
 ## Where the budget goes (per active student per day, rough)
 - Opening the app: 1 page (free) + about 5 API calls.

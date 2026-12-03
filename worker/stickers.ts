@@ -1,5 +1,6 @@
 import type { Env } from './types.ts';
 import { canReadMedia, liveBytes, randomId, type MediaReadRow } from './media.ts';
+import { hasFileIdDelete } from './db/b2-bucket.ts';
 import { jsonResponse } from './http.ts';
 import { checkRateLimit } from './rate-limit.ts';
 import { MEDIA_QUOTA_BYTES, MEDIA_RATE_WINDOW_MS, STICKER_LIBRARY_MAX } from '../shared/media-rules.ts';
@@ -128,23 +129,26 @@ export async function addFavorite(env: Env, userId: string, stickerKey: unknown)
   const newKey = `media_${randomId(24)}`;
   let thumbKey: string | null = null;
   let thumbSize = 0;
-  await env.MEDIA_BUCKET.put(newKey, bytes, { httpMetadata: { contentType: src.mime_type } });
+  const storedCopy = await env.MEDIA_BUCKET.put(newKey, bytes, { httpMetadata: { contentType: src.mime_type } });
+  const fileId = hasFileIdDelete(env.MEDIA_BUCKET) ? storedCopy.version ?? null : null;
+  let thumbFileId: string | null = null;
   if (src.thumb_object_key) {
     const t = await env.MEDIA_BUCKET.get(src.thumb_object_key);
     if (t) {
       const tb = new Uint8Array(await t.arrayBuffer());
       thumbKey = `thumb_${randomId(24)}`;
       thumbSize = tb.length;
-      await env.MEDIA_BUCKET.put(thumbKey, tb, { httpMetadata: { contentType: t.httpMetadata?.contentType ?? 'image/webp' } });
+      const storedThumb = await env.MEDIA_BUCKET.put(thumbKey, tb, { httpMetadata: { contentType: t.httpMetadata?.contentType ?? 'image/webp' } });
+      if (hasFileIdDelete(env.MEDIA_BUCKET)) thumbFileId = storedThumb.version ?? null;
     }
   }
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   try {
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO media (id, owner_id, object_key, mime_type, size_bytes, created_at, expires_at, kind, width, height, duration_ms, sha256, thumb_object_key, thumb_size_bytes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(newId, userId, newKey, src.mime_type, bytes.length, now, expiresAt, src.kind, src.width, src.height, src.duration_ms, src.sha256, thumbKey, thumbSize),
+        `INSERT INTO media (id, owner_id, object_key, mime_type, size_bytes, created_at, expires_at, kind, width, height, duration_ms, sha256, thumb_object_key, thumb_size_bytes, file_id, thumb_file_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(newId, userId, newKey, src.mime_type, bytes.length, now, expiresAt, src.kind, src.width, src.height, src.duration_ms, src.sha256, thumbKey, thumbSize, fileId, thumbFileId),
       env.DB.prepare("INSERT INTO sticker_library (user_id, media_id, created_at, source) VALUES (?, ?, ?, 'favorite')").bind(userId, newId, now),
     ]);
   } catch (err) {

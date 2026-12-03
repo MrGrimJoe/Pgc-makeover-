@@ -2,6 +2,7 @@ import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import type { Env } from './types.ts';
 import { jsonResponse } from './http.ts';
 import { checkRateLimit } from './rate-limit.ts';
+import { createB2Bucket, hasFileIdDelete } from './db/b2-bucket.ts';
 import { isBlockedBetween, canSendDmTo } from './permissions.ts';
 import {
   MEDIA_QUOTA_BYTES,
@@ -23,6 +24,110 @@ const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
 export function randomId(len: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(len));
   return [...bytes].map((b) => (b % 36).toString(36)).join('');
+}
+
+/**
+ * Makes sure env.MEDIA_BUCKET exists. Both entry points need it: requests (fetch) AND the hourly job (scheduled).
+ * It used to be created only inside fetch, so the cron run had no bucket and "delete the expired files" quietly
+ * did nothing: the database rows were removed and the files stayed in B2.
+ */
+export function ensureMediaBucket(env: Env): void {
+  if (!env.MEDIA_BUCKET && env.B2_KEY_ID && env.B2_APPLICATION_KEY && env.B2_BUCKET_ID) {
+    env.MEDIA_BUCKET = createB2Bucket({
+      keyId: env.B2_KEY_ID,
+      applicationKey: env.B2_APPLICATION_KEY,
+      bucketId: env.B2_BUCKET_ID,
+      bucketName: env.B2_BUCKET_NAME || 'pgc-backrooms',
+    });
+  }
+}
+
+export interface StoredObjectRef {
+  key: string;
+  /** B2 file id saved at upload. Null for older rows (their delete costs two calls). */
+  fileId?: string | null;
+}
+
+/**
+ * Outbound calls one run may spend on storage. The Workers free plan allows 50 per run; the rest is kept for the
+ * sign-in to B2 and for anything else the run does.
+ */
+export const STORAGE_CALL_BUDGET = 35;
+
+export interface StorageDeleteOutcome {
+  deleted: string[];
+  /** B2 refused or was unreachable. Try again later. */
+  failed: string[];
+  /** Not tried because this run ran out of call budget. */
+  deferred: StoredObjectRef[];
+}
+
+/**
+ * Removes files from storage and says exactly which ones are gone. With B2 a file with a known id costs one call
+ * and one without costs two; what does not fit in the budget is returned as `deferred`. Without a bucket (local
+ * development) there is nothing to remove, so everything counts as gone.
+ */
+export async function deleteStoredObjects(env: Env, refs: StoredObjectRef[], budget = STORAGE_CALL_BUDGET): Promise<StorageDeleteOutcome> {
+  const unique = [...new Map(refs.map((r) => [r.key, r])).values()];
+  const bucket = env.MEDIA_BUCKET;
+  if (!bucket) return { deleted: unique.map((r) => r.key), failed: [], deferred: [] };
+
+  if (hasFileIdDelete(bucket)) {
+    const take: StoredObjectRef[] = [];
+    const deferred: StoredObjectRef[] = [];
+    let spent = 0;
+    for (const r of unique) {
+      const cost = r.fileId ? 1 : 2;
+      if (spent + cost <= budget) {
+        take.push(r);
+        spent += cost;
+      } else deferred.push(r);
+    }
+    const res = await bucket.deleteFileVersions(take);
+    return { deleted: res.deleted, failed: res.failed, deferred };
+  }
+
+  // A real R2 binding or the in-memory shim: one call removes many keys
+  const keys = unique.map((r) => r.key);
+  try {
+    await bucket.delete(keys);
+    return { deleted: keys, failed: [], deferred: [] };
+  } catch (err) {
+    console.error('Storage delete failed:', err);
+    return { deleted: [], failed: keys, deferred: [] };
+  }
+}
+
+/** Rows that remember files still to be removed (3 values per row, so 30 rows stay under D1's 100-value limit). */
+export function queueStorageDeleteStatements(db: D1Database, refs: StoredObjectRef[], nowIso: string): D1PreparedStatement[] {
+  const out: D1PreparedStatement[] = [];
+  for (let i = 0; i < refs.length; i += 30) {
+    const chunk = refs.slice(i, i + 30);
+    out.push(
+      db
+        .prepare(`INSERT OR REPLACE INTO pending_storage_deletes (object_key, file_id, queued_at) VALUES ${chunk.map(() => '(?, ?, ?)').join(', ')}`)
+        .bind(...chunk.flatMap((r) => [r.key, r.fileId ?? null, nowIso]))
+    );
+  }
+  return out;
+}
+
+/** Hourly job: removes queued files. A file that fails stays queued for the next run. Returns how many were removed. */
+export async function drainPendingStorageDeletes(env: Env): Promise<number> {
+  let rows: Array<{ object_key: string; file_id: string | null }>;
+  try {
+    const res = await env.DB.prepare('SELECT object_key, file_id FROM pending_storage_deletes ORDER BY queued_at LIMIT 60').all<{ object_key: string; file_id: string | null }>();
+    rows = res.results || [];
+  } catch {
+    return 0; // the table comes with migration 018
+  }
+  if (rows.length === 0) return 0;
+  const outcome = await deleteStoredObjects(env, rows.map((r) => ({ key: r.object_key, fileId: r.file_id })));
+  for (let i = 0; i < outcome.deleted.length; i += 90) {
+    const chunk = outcome.deleted.slice(i, i + 90);
+    await env.DB.prepare(`DELETE FROM pending_storage_deletes WHERE object_key IN (${chunk.map(() => '?').join(', ')})`).bind(...chunk).run();
+  }
+  return outcome.deleted.length;
 }
 
 /** A media row as the API returns it (id, key, type, size, kind, dimensions). */
@@ -111,17 +216,22 @@ export async function deleteMediaIfUnreferenced(env: Env, ids: string[]): Promis
   const tables = await existingTables(env.DB);
   const where = unreferencedSql(tables);
   let deleted = 0;
+  let budget = STORAGE_CALL_BUDGET;
   for (const id of ids) {
-    const row = await env.DB.prepare(`SELECT m.id, m.object_key, m.thumb_object_key FROM media m WHERE m.id = ? AND ${where}`)
+    const row = await env.DB.prepare(`SELECT m.id, m.object_key, m.thumb_object_key, m.file_id, m.thumb_file_id FROM media m WHERE m.id = ? AND ${where}`)
       .bind(id)
-      .first<{ id: string; object_key: string; thumb_object_key: string | null }>();
+      .first<{ id: string; object_key: string; thumb_object_key: string | null; file_id: string | null; thumb_file_id: string | null }>();
     if (!row) continue;
     if (env.MEDIA_BUCKET) {
-      try {
-        await env.MEDIA_BUCKET.delete(row.object_key);
-        if (row.thumb_object_key) await env.MEDIA_BUCKET.delete(row.thumb_object_key);
-      } catch (err) {
-        console.error(`Failed to delete R2 object for media ${row.id}:`, err);
+      const refs: StoredObjectRef[] = [{ key: row.object_key, fileId: row.file_id }];
+      if (row.thumb_object_key) refs.push({ key: row.thumb_object_key, fileId: row.thumb_file_id });
+      const cost = refs.reduce((n, r) => n + (r.fileId ? 1 : 2), 0);
+      // Out of calls for this run: stop here, the rows that are left are picked up by the next run
+      if (hasFileIdDelete(env.MEDIA_BUCKET) && cost > budget) break;
+      const outcome = await deleteStoredObjects(env, refs, budget);
+      budget -= cost;
+      if (outcome.failed.length > 0 || outcome.deferred.length > 0) {
+        console.error(`Failed to delete storage objects for media ${row.id}`);
         continue;
       }
     }
@@ -316,16 +426,23 @@ export async function handleUpload(request: Request, env: Env, userId: string): 
   const mediaId = `med_${randomId(16)}`;
   const objectKey = `media_${randomId(24)}`;
   const thumbKey = thumb ? `thumb_${randomId(24)}` : null;
+  // The B2 file id is what makes a later delete one call instead of two
+  let fileId: string | null = null;
+  let thumbFileId: string | null = null;
   if (env.MEDIA_BUCKET) {
-    await env.MEDIA_BUCKET.put(objectKey, bytes, { httpMetadata: { contentType: sniffed! } });
-    if (thumb && thumbKey) await env.MEDIA_BUCKET.put(thumbKey, thumb, { httpMetadata: { contentType: thumbType } });
+    const stored = await env.MEDIA_BUCKET.put(objectKey, bytes, { httpMetadata: { contentType: sniffed! } });
+    if (hasFileIdDelete(env.MEDIA_BUCKET)) fileId = stored.version ?? null;
+    if (thumb && thumbKey) {
+      const storedThumb = await env.MEDIA_BUCKET.put(thumbKey, thumb, { httpMetadata: { contentType: thumbType } });
+      if (hasFileIdDelete(env.MEDIA_BUCKET)) thumbFileId = storedThumb.version ?? null;
+    }
   }
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   await env.DB.prepare(
-    `INSERT INTO media (id, owner_id, object_key, mime_type, size_bytes, created_at, expires_at, kind, width, height, duration_ms, sha256, thumb_object_key, thumb_size_bytes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO media (id, owner_id, object_key, mime_type, size_bytes, created_at, expires_at, kind, width, height, duration_ms, sha256, thumb_object_key, thumb_size_bytes, file_id, thumb_file_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
-    .bind(mediaId, userId, objectKey, sniffed, bytes.length, now, expiresAt, kind, width, height, durationMs, hash, thumbKey, thumb?.length ?? 0)
+    .bind(mediaId, userId, objectKey, sniffed, bytes.length, now, expiresAt, kind, width, height, durationMs, hash, thumbKey, thumb?.length ?? 0, fileId, thumbFileId)
     .run();
 
   return jsonResponse({ id: mediaId, object_key: objectKey, mime_type: sniffed, size_bytes: bytes.length, kind, width, height, duration_ms: durationMs, has_thumb: !!thumb, created_at: now }, 201);

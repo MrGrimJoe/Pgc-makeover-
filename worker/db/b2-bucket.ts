@@ -82,6 +82,63 @@ async function sha1Hex(data: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+
+/** Anything that is already gone counts as deleted: the goal is "the file does not exist any more". */
+async function b2DeleteVersion(auth: B2AuthCache, fileName: string, fileId: string): Promise<void> {
+  const res = await fetch(`${auth.apiUrl}/b2api/v3/b2_delete_file_version`, {
+    method: 'POST',
+    headers: { Authorization: auth.token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileName, fileId }),
+  });
+  if (res.ok) return;
+  const detail = await res.text();
+  if (res.status === 404 || /file_not_present/.test(detail)) return;
+  // An expired token must not be reused by the next call in this isolate
+  if (res.status === 401) cachedAuth = null;
+  throw new Error(`B2 delete failed (${res.status}): ${detail}`);
+}
+
+/** Two calls: find the file id by name, then delete it. Only for files whose id was never stored (older rows). */
+async function b2DeleteByName(auth: B2AuthCache, config: B2Config, key: string): Promise<void> {
+  const listRes = await fetch(`${auth.apiUrl}/b2api/v3/b2_list_file_names`, {
+    method: 'POST',
+    headers: { Authorization: auth.token, 'Content-Type': 'application/json' },
+    // B2 lists names as plain text (only the upload header is percent-encoded), so look for the plain key
+    body: JSON.stringify({ bucketId: config.bucketId, startFileName: key, prefix: key, maxFileCount: 1 }),
+  });
+  if (!listRes.ok) {
+    if (listRes.status === 401) cachedAuth = null;
+    throw new Error(`B2 list failed (${listRes.status}): ${await listRes.text()}`);
+  }
+  const parsed = b2ListFilesResponseSchema.safeParse(await listRes.json());
+  if (!parsed.success) throw new Error(`B2 list response invalid: ${parsed.error.message}`);
+  const match = parsed.data.files.find((f) => f.fileName === key);
+  if (!match) return; // nothing stored under that name
+  await b2DeleteVersion(auth, match.fileName, match.fileId);
+}
+
+export interface B2DeleteRef {
+  key: string;
+  /** The id B2 returned at upload. With it a delete is one call; without it, two. */
+  fileId?: string | null;
+}
+
+export interface B2DeleteResult {
+  deleted: string[];
+  failed: string[];
+}
+
+/** A bucket that can also delete by file id. The plain R2Bucket interface has no place for the id. */
+export type FileIdBucket = R2Bucket & {
+  deleteFileVersions(refs: B2DeleteRef[]): Promise<B2DeleteResult>;
+};
+
+export function hasFileIdDelete(bucket: R2Bucket | undefined): bucket is FileIdBucket {
+  return !!bucket && typeof (bucket as Partial<FileIdBucket>).deleteFileVersions === 'function';
+}
+
+const DELETE_PARALLEL = 8;
+
 export function createB2Bucket(config: B2Config): R2Bucket {
   return {
     async put(key: string, value: unknown, options?: R2PutOptions): Promise<R2Object> {
@@ -222,42 +279,43 @@ export function createB2Bucket(config: B2Config): R2Bucket {
     async delete(keys: string | string[]): Promise<void> {
       const auth = await getB2Auth(config);
       const list = Array.isArray(keys) ? keys : [keys];
-
+      const errors: string[] = [];
       for (const k of list) {
-        const listRes = await fetch(`${auth.apiUrl}/b2api/v3/b2_list_file_names`, {
-          method: 'POST',
-          headers: {
-            Authorization: auth.token,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            bucketId: config.bucketId,
-            startFileName: encodeURIComponent(k),
-            maxFileCount: 1,
-          }),
-        });
-
-        if (listRes.ok) {
-          const raw = await listRes.json();
-          const parsed = b2ListFilesResponseSchema.safeParse(raw);
-          if (parsed.success) {
-            const match = parsed.data.files.find((f) => f.fileName === encodeURIComponent(k) || f.fileName === k);
-            if (match) {
-              await fetch(`${auth.apiUrl}/b2api/v3/b2_delete_file_version`, {
-                method: 'POST',
-                headers: {
-                  Authorization: auth.token,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  fileName: match.fileName,
-                  fileId: match.fileId,
-                }),
-              });
-            }
-          }
+        try {
+          await b2DeleteByName(auth, config, k);
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err));
         }
       }
+      // A failed delete must be seen by the caller: it decides whether to keep the row and try again later
+      if (errors.length > 0) throw new Error(errors[0]);
+    },
+
+    /** One call per file when the id is known (the normal case), a few at a time. Never throws for one bad file. */
+    async deleteFileVersions(refs: B2DeleteRef[]): Promise<B2DeleteResult> {
+      const result: B2DeleteResult = { deleted: [], failed: [] };
+      if (refs.length === 0) return result;
+      let auth: B2AuthCache;
+      try {
+        auth = await getB2Auth(config);
+      } catch {
+        return { deleted: [], failed: refs.map((r) => r.key) };
+      }
+      for (let i = 0; i < refs.length; i += DELETE_PARALLEL) {
+        const chunk = refs.slice(i, i + DELETE_PARALLEL);
+        await Promise.all(
+          chunk.map(async (r) => {
+            try {
+              if (r.fileId) await b2DeleteVersion(auth, r.key, r.fileId);
+              else await b2DeleteByName(auth, config, r.key);
+              result.deleted.push(r.key);
+            } catch {
+              result.failed.push(r.key);
+            }
+          })
+        );
+      }
+      return result;
     },
   } as unknown as R2Bucket;
 }

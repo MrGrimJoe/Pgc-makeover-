@@ -73,6 +73,7 @@ Media files in ClassSync are split into two layers:
 ### What to Do If R2 and D1 Diverge
 
 1. **Orphaned R2 Objects (Object in R2, no record in D1)**:
+   - Queued deletes: `SELECT COUNT(*) FROM pending_storage_deletes` should fall to 0 within a few hours. A number that stays high means B2 keeps refusing (check the application key's permissions).
    - Automated Cleanup: The scheduled background worker runs periodic expiry tasks (`worker/jobs/expiry.ts`) that identify and delete orphaned objects unattached to any active post or message.
    - Manual Remediation: List keys in R2 using wrangler and delete any key not matching active D1 records:
      ```bash
@@ -95,7 +96,7 @@ When a user requests account deletion, all personal data, database records, and 
 
 ### Automated Deletion (Self-Service)
 The user initiates deletion via `DELETE /api/me` (authenticated session required):
-1. **R2 Deletion**: The Worker queries all `object_key` values for media owned by the user (`WHERE owner_id = ?`) as well as media attached to messages sent by the user, and immediately issues `MEDIA_BUCKET.delete(object_key)`.
+1. **Storage deletion**: The Worker collects every stored file of the user: the `object_key` and the thumbnail key of media they own (`WHERE owner_id = ?`) and of media attached to messages they sent. Each file is deleted by its Backblaze file id (`media.file_id`, `media.thumb_file_id`, saved at upload), which costs one outbound call per file. One run spends at most 35 calls (`STORAGE_CALL_BUDGET`; the Workers free plan allows 50 per run). Files that do not fit in the budget, or that B2 refuses, are written to `pending_storage_deletes` in the same batch that deletes the rows, and the hourly job removes them (`drainPendingStorageDeletes`). Rows from before migration 018 have no id: their delete costs two calls (look the id up, then delete).
 2. **D1 Deletion**: The Worker runs a transactional batch deleting rows from:
    - `sessions`
    - `user_private` (email and roll number)
