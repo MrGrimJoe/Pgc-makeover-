@@ -1,7 +1,12 @@
 import type { FeedBatchResponse, PipelineMode, PipelinePost } from '../shared/feed-pipeline.ts';
 import type { BatchFetchParams, BatchFetcher } from '../src/feed-pipeline/FeedCacheManager.ts';
 
-export const T0 = Date.parse('2026-10-25T12:00:00.000Z');
+/**
+ * "Now" for the fixtures. It must follow the real clock: the code under test drops posts whose `expires_at` has
+ * passed (FeedCacheManager.purgeExpired uses Date.now()), so a fixed date makes every fixture post expire as the
+ * calendar moves on and the feed tests start failing with "timed out waiting for the first frame".
+ */
+export const T0 = Date.now();
 
 export interface MakePostOptions {
   author?: string;
