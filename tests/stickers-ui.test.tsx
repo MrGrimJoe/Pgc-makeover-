@@ -12,6 +12,9 @@ import { STICKER_PACKS } from '../shared/stickers.ts';
 import { appKey, bundledUrl } from '../shared/sticker-keys.ts';
 import { mount, click, typeInto, flush, byLabel, byText, axeViolations, installFetch, json, stubMatchMedia, type Mounted } from './_ui.tsx';
 import type { PostItem, MessageItem } from '../shared/schema.ts';
+import { pickerDefaults } from '../src/components/chat/PickerPanel.tsx';
+// The app ships no bundled packs in the picker any more; these tests still cover how a pack behaves
+pickerDefaults.packs = STICKER_PACKS;
 
 let m: Mounted | null = null;
 const restores: Array<() => void> = [];

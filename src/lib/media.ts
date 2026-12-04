@@ -14,12 +14,12 @@ import {
   type SniffedType,
 } from '../../shared/media-rules.ts';
 
-export const PHOTO_MAX_EDGE = 1600;
+export const PHOTO_MAX_EDGE = 1440;
 export const THUMB_MAX_EDGE = 320;
 export const STICKER_SIZE = 512;
 export const BACKGROUND_MAX_EDGE = 1280;
-export const WEBP_QUALITY = 0.8;
-export const JPEG_QUALITY = 0.82;
+export const WEBP_QUALITY = 0.72;
+export const JPEG_QUALITY = 0.76;
 
 export interface Size {
   width: number;
@@ -144,7 +144,7 @@ async function encodeBest(env: MediaEnv, draw: Parameters<MediaEnv['encode']>[0]
 }
 
 /**
- * Decodes, scales to at most 1600 px on the long edge, and encodes WebP at about 0.8 (JPEG as a fallback).
+ * Decodes, scales to at most 1440 px on the long edge, and encodes WebP at about 0.72 (JPEG as a fallback).
  * Also makes a 320 px thumbnail. Re-encoding strips EXIF. Throws a readable error when the result is still too big.
  */
 export async function compressPhoto(file: Blob, env: MediaEnv, opts: { maxEdge?: number; maxBytes?: number; kind?: 'photo' | 'background'; crop?: CropRect; rotate90?: number; overlay?: (ctx: Canvas2DLike, size: Size) => void } = {}): Promise<PreparedImage> {

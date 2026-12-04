@@ -1718,9 +1718,12 @@ export default {
           if (mediaRow.owner_id !== auth.user.id) {
             return jsonResponse({ error: `You do not own media ${mId}` }, 403);
           }
-          // Photos only; a sticker or GIF goes in sticker_key
-          if (mediaRow.kind !== 'photo') {
-            return jsonResponse({ error: 'Only photos can be attached to a post. Use sticker_key for a sticker or GIF.' }, 400);
+          // Photos or one video; a sticker or GIF goes in sticker_key
+          if (mediaRow.kind !== 'photo' && mediaRow.kind !== 'video') {
+            return jsonResponse({ error: 'Only photos or a video can be attached to a post. Use sticker_key for a sticker or GIF.' }, 400);
+          }
+          if (mediaRow.kind === 'video' && media_ids.length > 1) {
+            return jsonResponse({ error: 'A video is posted on its own.' }, 400);
           }
         }
       }

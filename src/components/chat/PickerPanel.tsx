@@ -1,7 +1,7 @@
 import { StillFrame } from './StillFrame.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Settings2 } from 'lucide-react';
-import { STICKER_PACKS, type StickerPack } from '../../../shared/stickers.ts';
+import { type StickerPack } from '../../../shared/stickers.ts';
 import { appKey, bundledUrl, parseStickerKey, resolveBundled } from '../../../shared/sticker-keys.ts';
 import { loadRecent, saveRecent } from '../../lib/recent-stickers.ts';
 import { usePrefersReducedMotion } from '../../lib/motion.ts';
@@ -44,6 +44,9 @@ interface Tile {
   alt: string;
 }
 
+/** The app no longer offers its bundled placeholder art: people add their own or save one from a chat. Old messages still show. */
+export const pickerDefaults: { packs: readonly StickerPack[] } = { packs: [] };
+
 const KIND_OF_TAB = { stickers: 'sticker', gifs: 'gif' } as const;
 
 /** Thumbnail in the grid. With reduced motion, GIFs show their first frame only, until sent. */
@@ -58,7 +61,7 @@ const Thumb: React.FC<{ tile: Tile; reduced: boolean }> = ({ tile, reduced }) =>
  * Sticker and GIF picker. Chips: Recent (this device only), Mine (your uploads), then each bundled pack.
  * "Manage" removes your uploads; "Add from phone" opens the preview to turn a picture or a clip into one.
  */
-export const PickerPanel: React.FC<PickerPanelProps> = ({ userId, onPick, onAddFiles, reloadKey = 0, initialTab = 'stickers', packs: packList = STICKER_PACKS, onTemplateEdited }) => {
+export const PickerPanel: React.FC<PickerPanelProps> = ({ userId, onPick, onAddFiles, reloadKey = 0, initialTab = 'stickers', packs: packList = pickerDefaults.packs, onTemplateEdited }) => {
   const reduced = usePrefersReducedMotion();
   const [tab, setTab] = useState<'stickers' | 'gifs'>(initialTab);
   const [chip, setChip] = useState<string | null>(null); // 'recent' | 'mine' | pack id

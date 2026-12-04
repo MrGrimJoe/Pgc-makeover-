@@ -63,7 +63,7 @@ describe('dimension math', () => {
   });
 
   it('chooses WebP when supported and JPEG otherwise', () => {
-    expect(chooseEncoding(true)).toEqual({ mime: 'image/webp', quality: 0.8 });
+    expect(chooseEncoding(true)).toEqual({ mime: 'image/webp', quality: 0.72 });
     expect(chooseEncoding(false).mime).toBe('image/jpeg');
   });
 });
@@ -106,13 +106,13 @@ describe('planFile (cap checks and type decisions)', () => {
 });
 
 describe('compressPhoto (mocked canvas)', () => {
-  it('scales a big photo to 1600 on the long edge, encodes WebP at about 0.8, and makes a 320 px thumbnail', async () => {
+  it('scales a big photo to 1440 on the long edge, encodes WebP at about 0.72, and makes a 320 px thumbnail', async () => {
     const { env, calls, closed } = fakeEnv({ width: 4000, height: 3000 });
     const out = await compressPhoto(new Blob(['x']), env);
     expect(out.width).toBe(PHOTO_MAX_EDGE);
-    expect(out.height).toBe(1200);
+    expect(out.height).toBe(1080);
     expect(out.mime).toBe('image/webp');
-    expect(calls[0]).toMatchObject({ mime: 'image/webp', quality: 0.8 });
+    expect(calls[0]).toMatchObject({ mime: 'image/webp', quality: 0.72 });
     expect(out.thumb).not.toBeNull();
     expect(Math.max(calls[1]!.size.width, calls[1]!.size.height)).toBe(THUMB_MAX_EDGE);
     expect(closed()).toBe(1); // the decoded bitmap is released
@@ -134,8 +134,8 @@ describe('compressPhoto (mocked canvas)', () => {
   it('a quarter turn swaps width and height, and a crop sets the source rectangle', async () => {
     const { env, calls } = fakeEnv({ width: 2000, height: 1000 });
     const out = await compressPhoto(new Blob(['x']), env, { rotate90: 1 });
-    // 2000x1000 turned a quarter is 1000x2000, then scaled so the long edge is 1600
-    expect([out.width, out.height]).toEqual([800, 1600]);
+    // 2000x1000 turned a quarter is 1000x2000, then scaled so the long edge is 1440
+    expect([out.width, out.height]).toEqual([720, 1440]);
     expect(calls[0]!.args[0]![8]).toBe(1);
     const cropped = fakeEnv({ width: 2000, height: 1000 });
     const c = await compressPhoto(new Blob(['x']), cropped.env, { crop: { x: 100, y: 50, width: 400, height: 200 } });
@@ -146,7 +146,7 @@ describe('compressPhoto (mocked canvas)', () => {
   it('steps the size down when the first encode is over the cap, and throws a readable error when it never fits', async () => {
     const heavy = fakeEnv({ width: 4000, height: 4000, bytesPerPixel: 12 });
     await expect(compressPhoto(new Blob(['x']), heavy.env)).rejects.toThrow(/can be at most 2\.50 MB/);
-    const borderline = fakeEnv({ width: 4000, height: 4000, bytesPerPixel: 1.2 });
+    const borderline = fakeEnv({ width: 4000, height: 4000, bytesPerPixel: 1.5 });
     const out = await compressPhoto(new Blob(['x']), borderline.env);
     expect(out.blob.size).toBeLessThanOrEqual(MEDIA_SIZE_CAPS.photo);
     expect(Math.max(out.width, out.height)).toBeLessThan(PHOTO_MAX_EDGE);
@@ -179,7 +179,7 @@ describe('makeSticker (mocked canvas)', () => {
   });
 
   it('lowers the quality to fit the 300 KB cap before giving up', async () => {
-    const { env, calls } = fakeEnv({ width: 512, height: 512, bytesPerPixel: 1.2 });
+    const { env, calls } = fakeEnv({ width: 512, height: 512, bytesPerPixel: 1.4 });
     const out = await makeSticker(new Blob(['x']), env);
     expect(calls.length).toBeGreaterThan(1);
     expect(out.blob.size).toBeLessThanOrEqual(MEDIA_SIZE_CAPS.sticker);

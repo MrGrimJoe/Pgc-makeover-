@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flag, Heart, Volume2, VolumeX, ChevronDown } from 'lucide-react';
+import { Flag, Heart, Volume2, VolumeX, ChevronDown, LayoutGrid } from 'lucide-react';
 import type { ShortItem } from '../../shared/shorts.ts';
 import { loadShorts, mergeShorts, sendShortSignal } from '../lib/shorts-api.ts';
 import { WatchTimer, leaveSignal, thumbUrl } from '../lib/shorts-player.ts';
@@ -19,7 +19,10 @@ const INFO_H = 'h-[84px]';
  * feed. Exactly one video plays at a time, in the provider's own embedded player with nothing drawn over it (the
  * title and buttons sit under the video, not on it). Nothing is stored: the server holds ids and metadata only.
  */
-export const ShortsPage: React.FC = () => {
+export const ShortsPage: React.FC<{ frames?: boolean }> = ({ frames = false }) => {
+  // Frames: several shorts side by side as stills. Tapping one opens the player there; only one video ever plays.
+  const [browsing, setBrowsing] = useState(frames);
+  const openAt = useRef(0);
   const layout = useLayout();
   const reduceMotion = usePrefersReducedMotion();
   const [items, setItems] = useState<ShortItem[]>([]);
@@ -92,7 +95,11 @@ export const ShortsPage: React.FC = () => {
   // Which short is on screen: the one that is at least 60% visible
   useEffect(() => {
     const root = scroller.current;
-    if (status !== 'ready' || !root) return;
+    if (status !== 'ready' || browsing || !root) return;
+    if (openAt.current > 0) {
+      root.querySelector<HTMLElement>(`[data-short-index="${openAt.current}"]`)?.scrollIntoView?.({ block: 'start' });
+      openAt.current = 0;
+    }
     const els = Array.from(root.querySelectorAll<HTMLElement>('[data-short-index]'));
     if (typeof IntersectionObserver === 'undefined') {
       setActive((a) => Math.min(a, Math.max(0, els.length - 1)));
@@ -106,10 +113,10 @@ export const ShortsPage: React.FC = () => {
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [status, items.length]);
+  }, [status, items.length, browsing]);
 
   // Leaving one short for another: report the one that was left
-  const current = items[active];
+  const current = browsing ? undefined : items[active];
   useEffect(() => {
     const id = current?.id ?? null;
     if (activeId.current && activeId.current !== id) flush(activeId.current);
@@ -176,6 +183,13 @@ export const ShortsPage: React.FC = () => {
     setNotice('Thanks. We will not show you that one again.');
   };
 
+  const grid = browsing && status === 'ready';
+  const open = (i: number) => {
+    openAt.current = i;
+    setActive(i);
+    setBrowsing(false);
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'j') {
       e.preventDefault();
@@ -227,6 +241,26 @@ export const ShortsPage: React.FC = () => {
           >
             Try again
           </button>
+        )}
+      </div>
+    );
+  }
+
+  if (grid) {
+    return (
+      <div className={`${height} overflow-y-auto p-2`}>
+        <ul className="grid grid-cols-2 tablet:grid-cols-3 gap-2 list-none m-0 p-0">
+          {items.map((s, i) => (
+            <li key={s.id}>
+              <button type="button" onClick={() => open(i)} aria-label={`Play ${s.title}`} className="short-tile">
+                <img src={thumbUrl(s.id)} alt="" loading="lazy" decoding="async" />
+                <span className="short-tile-text">{s.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!exhausted && (
+          <button type="button" onClick={() => setActive(items.length - 1)} className="w-full min-h-[44px] mt-2 bg-transparent border-0 font-semibold text-[var(--blue,#244C8A)] cursor-pointer">Show more</button>
         )}
       </div>
     );
@@ -291,6 +325,11 @@ export const ShortsPage: React.FC = () => {
                   </div>
                 ) : (
                   <>
+                    {frames && (
+                      <button type="button" onClick={() => setBrowsing(true)} aria-label="Back to all shorts" className="w-[44px] h-[44px] flex items-center justify-center bg-transparent border-0 cursor-pointer text-[var(--text,#17233A)]">
+                        <LayoutGrid className="w-5 h-5" aria-hidden="true" />
+                      </button>
+                    )}
                     <div className="flex-1 min-w-0">
                       <p className="text-[0.933333rem] font-semibold text-[var(--text,#17233A)] truncate">{s.title}</p>
                       <p className="text-[0.8rem] text-[var(--muted,#5B6577)] truncate">{s.channel_title}</p>

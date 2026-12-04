@@ -10,6 +10,7 @@ import { StickerView } from '../components/StickerView.tsx';
 import { useFocusTrap } from '../lib/focus-trap.ts';
 import { browserMediaEnv, compressPhoto } from '../lib/media.ts';
 import { prepareAndUpload, uploadBlob } from '../lib/media-upload.ts';
+import { uploadVideo } from '../lib/video.ts';
 import { invalidateFeedFor } from '../feed-pipeline/index.ts';
 
 interface PostComposerPageProps {
@@ -41,7 +42,8 @@ export const PostComposerPage: React.FC<PostComposerPageProps> = ({
   useFocusTrap(sheetRef, () => setPickerOpen(false), pickerOpen);
   // null = no poll; otherwise the option texts being typed
   const [pollOptions, setPollOptions] = useState<string[] | null>(null);
-  const photoPickerDisabled = mediaList.length >= 4 || uploading || !!stickerKey || pollOptions !== null;
+  const hasVideo = mediaList.some((m) => m.kind === 'video');
+  const photoPickerDisabled = hasVideo || mediaList.length >= 4 || uploading || !!stickerKey || pollOptions !== null;
   const pollCheck = pollOptions ? checkPollOptions(pollOptions) : null;
   const pollReady = !pollOptions || (pollCheck?.ok ?? false);
 
@@ -54,6 +56,13 @@ export const PostComposerPage: React.FC<PostComposerPageProps> = ({
       return;
     }
 
+    const picked = Array.from(files);
+    if (picked.some((f) => f.type.startsWith('video/')) && (picked.length > 1 || mediaList.length > 0)) {
+      setError('A video is posted on its own.');
+      e.target.value = '';
+      return;
+    }
+
     setUploading(true);
     setError(null);
 
@@ -61,6 +70,11 @@ export const PostComposerPage: React.FC<PostComposerPageProps> = ({
       const env = browserMediaEnv();
       for (let i = 0; i < files.length; i++) {
         const file = files[i]!;
+        if (file.type.startsWith('video/')) {
+          const video = await uploadVideo(file);
+          setMediaList((prev) => [...prev, video]);
+          continue;
+        }
         // Scaled to 1600 px and re-encoded on the phone before upload: saves data, drops EXIF
         const prepared = await compressPhoto(file, env);
         const mediaItem = await uploadBlob(prepared.blob, 'photo', { width: prepared.width, height: prepared.height, thumb: prepared.thumb });
@@ -227,7 +241,7 @@ export const PostComposerPage: React.FC<PostComposerPageProps> = ({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={photoPickerDisabled}
-          title="Add photo"
+          title="Add photo or video"
           aria-label="Add photo"
           className="w-[44px] h-[44px] flex items-center justify-center text-[var(--blue,#244C8A)] hover:opacity-80 cursor-pointer transition-opacity bg-transparent border-0 p-0 disabled:opacity-40 disabled:cursor-not-allowed"
         >
@@ -237,7 +251,7 @@ export const PostComposerPage: React.FC<PostComposerPageProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
           multiple
           onChange={handleFileSelect}
           tabIndex={-1}

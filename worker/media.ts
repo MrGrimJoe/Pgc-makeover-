@@ -122,7 +122,8 @@ export async function drainPendingStorageDeletes(env: Env): Promise<number> {
     return 0; // the table comes with migration 018
   }
   if (rows.length === 0) return 0;
-  const outcome = await deleteStoredObjects(env, rows.map((r) => ({ key: r.object_key, fileId: r.file_id })));
+  // A smaller budget than a request gets: expiry and the Shorts fetch share this run's outbound calls
+  const outcome = await deleteStoredObjects(env, rows.map((r) => ({ key: r.object_key, fileId: r.file_id })), 20);
   for (let i = 0; i < outcome.deleted.length; i += 90) {
     const chunk = outcome.deleted.slice(i, i + 90);
     await env.DB.prepare(`DELETE FROM pending_storage_deletes WHERE object_key IN (${chunk.map(() => '?').join(', ')})`).bind(...chunk).run();
@@ -462,7 +463,9 @@ export async function serveMedia(request: Request, env: Env, viewerId: string, m
   const etag = `"${media.id}${wantThumb ? '-t' : ''}"`;
   const headers: Record<string, string> = {
     'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'private, max-age=86400',
+    // A media id never changes its bytes, so the phone keeps it for a week: fewer Worker runs and B2 downloads
+    'Cache-Control': 'private, max-age=604800, immutable',
+    'Accept-Ranges': 'bytes',
     ETag: etag,
   };
   if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers });
@@ -471,6 +474,16 @@ export async function serveMedia(request: Request, env: Env, viewerId: string, m
   if (!obj) return jsonResponse({ error: 'Media file missing from storage' }, 404);
   // Thumbnails are WebP or JPEG; the stored object carries its own type
   headers['Content-Type'] = wantThumb ? (obj.httpMetadata?.contentType ?? 'image/webp') : media.mime_type;
+  // iPhones only play video from a server that answers byte ranges
+  const range = !wantThumb && media.mime_type.startsWith('video/') ? /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') ?? '') : null;
+  if (range && (range[1] || range[2])) {
+    const bytes = await new Response(obj.body as any).arrayBuffer();
+    const size = bytes.byteLength;
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start >= size || start > end) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
+    return new Response(bytes.slice(start, end + 1), { status: 206, headers: { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1) } });
+  }
   return new Response(obj.body as any, { headers });
 }
 

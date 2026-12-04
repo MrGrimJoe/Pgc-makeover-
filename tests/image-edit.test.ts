@@ -181,10 +181,10 @@ describe('renderEdited', () => {
     const { env, draws } = fakeEnv(3200, 2400);
     const layers = createMemeLayers().map((l, i) => ({ ...l, text: i ? 'bottom text' : 'top text' }));
     const out = await renderEdited(new Blob(['x']), layers, env);
-    expect(out.width).toBe(1600); // scaled down like any photo
-    expect(out.height).toBe(1200);
+    expect(out.width).toBe(1440); // scaled down like any photo
+    expect(out.height).toBe(1080);
     const main = draws[0]!;
-    expect(main.size).toEqual({ width: 1600, height: 1200 });
+    expect(main.size).toEqual({ width: 1440, height: 1080 });
     expect(main.calls.slice(0, 2)).toEqual(['clear', 'image']);
     expect(main.calls).toContain('text:TOP TEXT');
     expect(main.calls).toContain('text:BOTTOM TEXT');

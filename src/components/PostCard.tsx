@@ -1,6 +1,6 @@
 import { StickerView } from './StickerView.tsx';
 import { PollView } from './PollView.tsx';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { PostItem } from '../../shared/schema.ts';
 import { ExpiryChip } from './ExpiryChip.tsx';
 import { Heart, MessageSquare, Flag, Trash2 } from 'lucide-react';
@@ -66,6 +66,26 @@ export const PostCard: React.FC<PostCardProps> = ({
     }
   };
 
+  const [burst, setBurst] = useState(false);
+  const lastTap = useRef(0);
+  const openTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(openTimer.current), []);
+  /** One tap opens the photo; two quick taps like it. A keyboard "click" (detail 0) opens at once. */
+  const tapPhoto = (e: React.MouseEvent) => {
+    if (e.detail === 0) return setViewingPhotos(true);
+    const now = Date.now();
+    clearTimeout(openTimer.current);
+    if (now - lastTap.current < 280) {
+      lastTap.current = 0;
+      if (!hasLiked) void handleToggleLike();
+      setBurst(true);
+      setTimeout(() => setBurst(false), 700);
+      return;
+    }
+    lastTap.current = now;
+    openTimer.current = setTimeout(() => setViewingPhotos(true), 280);
+  };
+
   const handleDeletePost = async () => {
     setDeleting(true);
     try {
@@ -84,7 +104,8 @@ export const PostCard: React.FC<PostCardProps> = ({
 
   // Photos only: an uploaded sticker or GIF is shown through sticker_key, not as a full-bleed picture
   const photos = (post.media ?? []).filter((m) => !m.kind || m.kind === 'photo');
-  const hasImage = photos.length > 0;
+  const video = (post.media ?? []).find((m) => m.kind === 'video');
+  const hasImage = photos.length > 0 || !!video;
   const isAuthor = post.author_id === currentUserId;
 
   const renderBodyWithTags = (text: string) => {
@@ -110,7 +131,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   };
 
   return (
-    <article className="rise-in border-b border-[var(--line,#E8EBF0)] pt-3 pb-2 text-[var(--text,#17233A)]">
+    <article className="post-card rise-in pt-3 pb-2 text-[var(--text,#17233A)]">
       {/* Header Row: 32px avatar, name + class below, time-left on right */}
       <div className="flex items-center gap-2.5 px-4 pb-2.5">
         <button
@@ -192,11 +213,25 @@ export const PostCard: React.FC<PostCardProps> = ({
       {/* Content Rendering */}
       {hasImage ? (
         <>
-          {/* Full-bleed image at 4:5 aspect ratio */}
-          <div className="w-full aspect-[4/5] bg-[var(--bg2,#F8F9FC)] overflow-hidden">
+          {video ? (
+            <div className="post-media w-full aspect-[4/5] bg-black overflow-hidden">
+              {/* Nothing but the still is downloaded until the person presses play */}
+              <video
+                src={`/api/media/${video.id}`}
+                poster={`/api/media/${video.id}/thumb`}
+                controls
+                playsInline
+                preload="none"
+                aria-label={`Video by @${post.author_username}`}
+                onPlay={(e) => document.querySelectorAll('video').forEach((v) => v !== e.currentTarget && v.pause())}
+                className="w-full h-full object-contain"
+              />
+            </div>
+          ) : (
+          <div className="post-media relative w-full aspect-[4/5] bg-[var(--bg2,#F8F9FC)] overflow-hidden">
             <button
               type="button"
-              onClick={() => setViewingPhotos(true)}
+              onClick={tapPhoto}
               aria-label={`Open photo by @${post.author_username}`}
               className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer"
             >
@@ -205,9 +240,12 @@ export const PostCard: React.FC<PostCardProps> = ({
                 alt={`Photo post by @${post.author_username}`}
                 className="w-full h-full object-cover"
                 loading="lazy"
+                decoding="async"
               />
             </button>
+            {burst && <Heart aria-hidden="true" className="heart-burst" />}
           </div>
+          )}
           {viewingPhotos && <PhotoViewer photos={photos} label={`Photo by @${post.author_username}`} onClose={() => setViewingPhotos(false)} />}
 
           {/* Action Row: 24px icons with 44px tap targets, report flag on the far right */}

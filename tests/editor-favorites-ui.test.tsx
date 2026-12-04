@@ -12,6 +12,9 @@ import { MAX_LAYERS } from '../src/lib/image-edit.ts';
 import type { MediaEnv } from '../src/lib/media.ts';
 import { mount, click, typeInto, flush, byLabel, byText, axeViolations, installFetch, json, stubObjectUrls, stubMatchMedia, type Mounted } from './_ui.tsx';
 import type { PostItem } from '../shared/schema.ts';
+import { pickerDefaults } from '../src/components/chat/PickerPanel.tsx';
+// The app ships no bundled packs in the picker any more; these tests still cover how a pack behaves
+pickerDefaults.packs = STICKER_PACKS;
 
 let m: Mounted | null = null;
 const restores: Array<() => void> = [];

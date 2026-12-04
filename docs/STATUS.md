@@ -114,3 +114,5 @@ Its phase numbers differ from the numbered phases above.
   - The hourly job never had a storage bucket (only `fetch` built it), so expired posts lost their rows but kept their files in B2.
   - Migration 018: `media.file_id`, `media.thumb_file_id`, `pending_storage_deletes`. One call per file, 35-call budget per run, leftovers queued and removed hourly, delete responses are checked.
   - `tests/_pipeline.ts`: the fixture clock was a fixed date (2026-10-25), so every fixture post had expired by December and 4 feed tests timed out. It now follows the real clock.
+
+- **2026-12-04: video posts, Shorts frames, new look, lighter uploads.** A post can carry one video (8 MB; clips over 3 MB are re-recorded on the phone at 720 px where the browser can, up to 40 MB and 90 s). Video is served with byte ranges. Shorts open as a grid of stills; one plays at a time. The sticker picker no longer offers bundled packs (own uploads and favourites saved from others). Photos: 1440 px, WebP 0.72. Media is cached on the phone for a week. Not verified on a real phone: video upload, re-recording and playback.

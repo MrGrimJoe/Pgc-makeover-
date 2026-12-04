@@ -274,7 +274,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'shorts' && currentUser && <ShortsPage />}
+          {activeTab === 'shorts' && currentUser && <ShortsPage frames />}
 
           {activeTab === 'post' && currentUser && (
             <PostComposerPage

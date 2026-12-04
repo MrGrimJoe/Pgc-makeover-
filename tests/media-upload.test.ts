@@ -205,7 +205,7 @@ describe('upload API', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(res.headers.get('Content-Type')).toBe('image/gif');
-    expect(res.headers.get('Cache-Control')).toBe('private, max-age=86400');
+    expect(res.headers.get('Cache-Control')).toBe('private, max-age=604800, immutable');
     const etag = res.headers.get('ETag')!;
     expect(etag).toBeTruthy();
     expect((await get({ 'If-None-Match': etag })).status).toBe(304);

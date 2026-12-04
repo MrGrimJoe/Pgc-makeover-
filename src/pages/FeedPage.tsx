@@ -132,7 +132,7 @@ export const FeedPage: React.FC<FeedPageProps> = ({
   return (
     <div className="w-full max-w-content mx-auto pb-16 tablet:pb-0 bg-[var(--bg,#fff)]">
       {/* "For you / Following" tabs: 44px high, 14px/600; active tab has text color and 2px blue underline */}
-      <div className="flex border-b border-[var(--line,#E8EBF0)]">
+      <div className="feed-tabs flex border-b border-[var(--line,#E8EBF0)]">
         <button
           type="button"
           onClick={() => setFeedMode('for_you')}
