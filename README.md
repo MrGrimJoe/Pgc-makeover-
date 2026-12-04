@@ -234,6 +234,7 @@ When prompted for each secret:
 - `GOOGLE_CLIENT_SECRET`: Your Google OAuth client secret.
 - `APP_URL`: Your canonical production application URL including protocol, with no trailing slash (e.g., `https://classsync.<your-subdomain>.workers.dev`).
 - `ROLL_KEY_SECRET`: keys the hash that stops one student registering twice (see "Student sign-up checks"). Required in production: without it sign-up answers 503. Set it once with `npx wrangler secret put ROLL_KEY_SECRET` (any long random value) and never change it afterwards, or old accounts stop matching their roll numbers.
+- `YOUTUBE_API_KEY` (optional): turns the Shorts section on (see "Shorts"). `npx wrangler secret put YOUTUBE_API_KEY`. Without it the Shorts tab says "coming soon" and nothing else changes. `SHORTS_REGION` (optional, default `PK`) is a country code: videos blocked there are left out.
 - `ADMIN_SECRET`: A high-entropy random secret key for the cron job and scripts that call the admin APIs without signing in (it is not how people use the admin page; see "Admin and moderation"). Windows CMD has no `openssl`; generate one with:
   ```bat
   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -1592,6 +1593,7 @@ const older = await pipeline.cache.getHistoryFrames({ frameSize: 8, beforeSeq: f
 
 - `npx vitest run tests/feed-pipeline-*.test.ts tests/feed-cache-manager.test.ts tests/local-personalization.test.ts tests/feed-page-pipeline.test.tsx` (server routes, tagging, paging, compression, rate limit; IndexedDB cache, history, offline, pre-fetch, expiry, isolation; ranking; the frame engine and `FeedPage` driven through the pipeline).
 - `npm run attack` includes a feed pipeline section (hostile cursors, modes and sizes, blocks, hidden posts with positive controls, private headers, rate limit).
+- `npm run attack` also has a Shorts section (hostile ids, signals and bodies, counters one person cannot inflate, hide only after 3 different reporters, private and bounded interests, rate limits, positive controls); 392 checks in total.
 - `npm run e2e:feed` runs the pipeline in a **real Chromium** against the real endpoint and the browser's own IndexedDB: cold start, history, reload, fully offline, sign-out cleanup. Setup is in the header of `scripts/e2e-pipeline.mts` (needs `npm run dev`, `npm install --no-save playwright`, optionally `CHROMIUM_PATH`).
 
 ### Known limits
@@ -3306,3 +3308,22 @@ Program (the seven PGC programs), session (like `2024-2026`), class/year and sec
 ## Checking it in a real browser
 
 `npm run shots` (screens at phone, tablet and desktop widths) and `npm run e2e:signup` (a real sign-up with a fake camera looking at a sample card: scan, printed-text reading, account creation, mismatch confirmation and duplicate refusal) need a browser. Playwright's own download is blocked on some networks; any Chromium works: `CHROMIUM_PATH=/path/to/chrome`. The npm package `@sparticuz/chromium` ships one if you cannot download (`npx -y @sparticuz/chromium` documents it). `e2e:signup` needs `ffmpeg`, the dev server started with `REQUIRE_CARD_SCAN=true PORT=3111 npm run dev`, and `npm install --no-save playwright`.
+
+## Shorts
+
+A separate scroll of short videos, in its own tab (Clapperboard icon), ranked for each person by the server. It is never mixed into the student feed, and it is not about student uploads: it exists because students alone cannot fill a scroll.
+
+**Nothing is stored or re-hosted.** The server keeps only a video id and small metadata (title, channel, length, up to 4 topic tags) in D1 table `shorts`; the phone streams the video from YouTube's own embedded player (`youtube-nocookie.com`, no cookies until play). There is no URL, file or blob column, and a test checks that. Metadata is kept 30 days (the longest YouTube lets it be kept), then re-checked or deleted.
+
+**Where the videos come from.** An hourly cron (`worker/shorts/ingest.ts`) asks the YouTube Data API v3 about ONE topic from the fixed list in `shared/shorts.ts` (the topic asked longest ago, skipping topics with 60 or more playable shorts waiting). It keeps only videos that are public, embeddable, 5 to 60 seconds, not made for kids, not live, not blocked in `SHORTS_REGION`, and whose title passes the spam check. Search uses `safeSearch=strict`. A search costs 100 quota units, so 24 a day is about 2,400 of the free 10,000; re-checking old rows costs 1 per 50. Nothing is scraped (no yt-dlp, NewPipe or similar): that would break YouTube's terms and get the server's address blocked. Other sources can be added behind `ShortsProvider` in `worker/shorts/provider.ts`.
+
+**Ranking** (`shared/shorts.ts`, pure and tested): interest in the short's topics (0.45), what is trending with students (0.15), freshness (0.10), everyone's likes against views and skips (0.20), and 0.10 exploration for topics the person has no signal for (stable per person and day). Interest starts from half of the person's feed topic weights and then learns from what they do on Shorts: watching most of one, liking, skipping early, reporting (`short_interests`, 14-day half-life, bounded). A page keeps variety: at most 2 per channel and 3 per lead topic. Shorts already seen are not repeated; when the pool runs thin the page is refilled with ones watched long ago (never skipped, reported or unplayable ones).
+
+**API.** `GET /api/shorts` (60 a minute) returns up to 8 ranked, unseen shorts and `configured` (false when there is no key and nothing stored). `POST /api/shorts/:id/signal` with `{ signal: view|like|unlike|skip|report|unplayable, watch_ms? }` (240 a minute). Shared counters change once per person. Three different people reporting hides a short (`status = 'hidden'`); two different people who cannot play it retire it (`unplayable`). To bring a hidden one back: `UPDATE shorts SET status = 'active', reports_count = 0 WHERE id = '...'` (there is no admin screen for this yet).
+
+**The page** (`src/pages/ShortsPage.tsx`, `src/components/ShortPlayer.tsx`, `src/lib/shorts-player.ts`): vertical snap-scroll, one short per screen. Exactly one embedded player exists at a time (the one on screen); the next short shows a still picture. The title and buttons (like, sound, report, next) sit UNDER the video, never on it, because YouTube's rules do not allow anything drawn over the player. The embed always starts muted; the Sound button unmutes after a tap. A short counts as watched only from real play-state messages from the player; leaving one after under 2 seconds of play is sent as a skip. A video the player refuses (removed, private, not embeddable) is dropped and the next one takes its place.
+
+**CSP.** `public/_headers` allows `frame-src https://www.youtube-nocookie.com` and `img-src https://i.ytimg.com` (thumbnails). Nothing else was opened.
+
+**Before launch, check:** YouTube's current API Services Terms and Developer Policies (they change); that the key is restricted in Google Cloud Console; and Shorts on a real phone (see `docs/STATUS.md`, "Not verified").
+

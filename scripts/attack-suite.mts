@@ -443,6 +443,59 @@ r = await call('GET', '/api/me', { cookie: ayesha }); ok('free-text campus repla
   await clearRL(); r = await call('GET', '/api/v1/feed/bootstrap', { cookie: FA, headers: { 'Accept-Encoding': 'gzip' } }); ok('a small batch is still readable when gzip is offered', r.s === 200, `status ${r.s}`);
 }
 
+// ---------- SHORTS: GET /api/shorts and POST /api/shorts/:id/signal ----------
+{
+  const SA = await seed('usr_sha', 'sha'), SB = await seed('usr_shb', 'shb'), SC = await seed('usr_shc', 'shc');
+  const mkShort = async (id: string, over: { status?: string; expires?: string; tags?: string[] } = {}) =>
+    db.prepare('INSERT INTO shorts (id, title, channel_title, duration_s, tags, published_at, fetched_at, expires_at, status) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(id, 'title ' + id, 'chan ' + id, 30, JSON.stringify(over.tags ?? ['comedy']), now, now, over.expires ?? exp, over.status ?? 'active').run();
+  await mkShort('sh_ok_0001'); await mkShort('sh_hid_0001', { status: 'hidden' }); await mkShort('sh_dead_001', { status: 'unplayable' });
+  await mkShort('sh_old_0001', { expires: new Date(Date.now() - 1000).toISOString() });
+
+  await clearRL(); r = await call('GET', '/api/shorts'); ok('GET /api/shorts without a session -> 401', r.s === 401, `status ${r.s}`);
+  await clearRL(); r = await call('POST', '/api/shorts/sh_ok_0001/signal', { json: { signal: 'like' } }); ok('POST a signal without a session -> 401', r.s === 401, `status ${r.s}`);
+  await clearRL(); r = await call('GET', '/api/shorts', { cookie: SA }); const sids = (r.j?.items ?? []).map((i: any) => i.id);
+  ok('POSITIVE CONTROL: a signed-in person gets the playable short', r.s === 200 && sids.includes('sh_ok_0001'), `status ${r.s} ids ${sids}`);
+  ok('hidden, unplayable and expired shorts are absent', !sids.includes('sh_hid_0001') && !sids.includes('sh_dead_001') && !sids.includes('sh_old_0001'), sids.join(','));
+  ok('the list is never shared-cacheable', r.h.get('cache-control') === 'private, no-store', String(r.h.get('cache-control')));
+  ok('no counters, moderation fields, emails or other people in the list', !/likes_count|views_count|skips_count|reports_count|status|expires_at|usr_|email/.test(r.text), '');
+  await clearRL(); r = await call('POST', '/api/shorts', { cookie: SA, json: {} }); ok('POST to the list route is not a route (never a 5xx)', r.s < 500, `status ${r.s}`);
+
+  for (const id of ['x', 'a b c d e f', "x'; DROP TABLE shorts;--", 'a'.repeat(200), '%00%00%00%00%00%00', '..%2f..%2fetc']) {
+    await clearRL(); r = await call('POST', `/api/shorts/${id}/signal`, { cookie: SA, json: { signal: 'view' } }); ok(`signal on id ${id.slice(0, 20)} -> 4xx`, r.s >= 400 && r.s < 500, `status ${r.s}`);
+  }
+  for (const body of [{}, { signal: 'admin' }, { signal: ['like'] }, { signal: null }, { signal: 'view', watch_ms: -1 }, { signal: 'view', watch_ms: 1e12 }, { signal: 'view', watch_ms: '5' }, { signal: 'view', watch_ms: 2.5 }, { signal: "like' OR 1=1" }]) {
+    await clearRL(); r = await call('POST', '/api/shorts/sh_ok_0001/signal', { cookie: SA, json: body }); ok(`bad signal body ${JSON.stringify(body).slice(0, 40)} -> 400`, r.s === 400, `status ${r.s}`);
+  }
+  await clearRL(); r = await call('POST', '/api/shorts/sh_ok_0001/signal', { cookie: SA, raw: '{not json', headers: { 'Content-Type': 'application/json' } }); ok('malformed JSON -> 400', r.s === 400, `status ${r.s}`);
+  await clearRL(); r = await call('POST', '/api/shorts/sh_nothere_1/signal', { cookie: SA, json: { signal: 'view' } }); ok('signal for a short that does not exist -> 404', r.s === 404, `status ${r.s}`);
+  const stray = (await db.prepare("SELECT COUNT(*) c FROM short_signals WHERE short_id = 'sh_nothere_1'").first()).c; ok('no signal row was written for the unknown short', stray === 0, String(stray));
+
+  // Counters cannot be inflated by one person repeating themselves
+  await clearRL(); for (let i = 0; i < 20; i++) await call('POST', '/api/shorts/sh_ok_0001/signal', { cookie: SA, json: { signal: 'like', watch_ms: 5000 } });
+  let row = await db.prepare("SELECT likes_count, views_count FROM shorts WHERE id = 'sh_ok_0001'").first(); ok('twenty likes from one person count once (positive control: the first one counted)', row.likes_count === 1 && row.views_count === 1, JSON.stringify(row));
+  await clearRL(); for (let i = 0; i < 10; i++) await call('POST', '/api/shorts/sh_ok_0001/signal', { cookie: SA, json: { signal: 'report' } });
+  row = await db.prepare("SELECT reports_count, status FROM shorts WHERE id = 'sh_ok_0001'").first(); ok('one person reporting ten times cannot hide a short for everyone', row.reports_count === 1 && row.status === 'active', JSON.stringify(row));
+  await clearRL(); for (let i = 0; i < 10; i++) await call('POST', '/api/shorts/sh_ok_0001/signal', { cookie: SA, json: { signal: 'unplayable' } });
+  row = await db.prepare("SELECT unplayable_count, status FROM shorts WHERE id = 'sh_ok_0001'").first(); ok('one person flagging "unplayable" ten times cannot retire a short', row.unplayable_count === 1 && row.status === 'active', JSON.stringify(row));
+  // ...but three different people reporting does hide it (positive control for the check above)
+  await clearRL(); await call('POST', '/api/shorts/sh_ok_0001/signal', { cookie: SB, json: { signal: 'report' } }); await call('POST', '/api/shorts/sh_ok_0001/signal', { cookie: SC, json: { signal: 'report' } });
+  row = await db.prepare("SELECT status FROM shorts WHERE id = 'sh_ok_0001'").first(); ok('POSITIVE CONTROL: three different people reporting hides the short', row.status === 'hidden', JSON.stringify(row));
+  await clearRL(); r = await call('GET', '/api/shorts', { cookie: SB }); ok('a hidden short is gone from everyone\'s list', !(r.j?.items ?? []).some((i: any) => i.id === 'sh_ok_0001'), '');
+
+  // Interests are private per person and bounded
+  await mkShort('sh_game_001', { tags: ['gaming'] });
+  await clearRL(); for (let i = 0; i < 3; i++) await call('POST', '/api/shorts/sh_game_001/signal', { cookie: SB, json: { signal: i % 2 ? 'unlike' : 'like' } });
+  const mine = await db.prepare("SELECT COUNT(*) c FROM short_interests WHERE user_id = 'usr_shc'").first(); void mine;
+  const wB = await db.prepare("SELECT weight FROM short_interests WHERE user_id = 'usr_shb' AND topic = 'gaming'").first(); ok('POSITIVE CONTROL: the person who reacted has an interest row, inside the bounds', wB && wB.weight >= -6 && wB.weight <= 12, JSON.stringify(wB));
+  const wC = await db.prepare("SELECT COUNT(*) c FROM short_interests WHERE user_id = 'usr_shc' AND topic = 'gaming'").first(); ok('someone who did nothing has no interest row', wC.c === 0, String(wC.c));
+
+  let throttled = 0; await clearRL(); for (let i = 0; i < 70; i++) { const x = await call('GET', '/api/shorts', { cookie: SC }); if (x.s === 429) throttled++; }
+  ok('hammering the list is rate limited (429 seen, 60 allowed per minute)', throttled === 10, `429s: ${throttled}/70`);
+  throttled = 0; await clearRL(); for (let i = 0; i < 250; i++) { const x = await call('POST', '/api/shorts/sh_game_001/signal', { cookie: SC, json: { signal: 'view', watch_ms: 1 } }); if (x.s === 429) throttled++; }
+  ok('hammering signals is rate limited (240 allowed per minute)', throttled === 10, `429s: ${throttled}/250`);
+}
+
 // ---------- EXPIRY / LIFECYCLE ----------
 const mk = async (id: string, author: string, ageDays: number, likers: string[], commenter: string[] = []) => {
   const created = new Date(Date.now() - ageDays * 864e5).toISOString();

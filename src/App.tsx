@@ -8,6 +8,7 @@ import { isDeepPage, readEntry, sameNav, type NavState } from './lib/nav-history
 import type { MeResponse } from '../shared/schema.ts';
 import { Navbar } from './components/Navbar.tsx';
 import { BottomTabBar, type AppTab } from './components/BottomTabBar.tsx';
+import { ShortsPage } from './pages/ShortsPage.tsx';
 import { SideNav, useSideNavCollapsed } from './components/SideNav.tsx';
 import { useLayout } from './lib/layout.ts';
 import { SignInPage, type SignInNotice } from './pages/SignInPage.tsx';
@@ -272,6 +273,8 @@ export default function App() {
               onViewAuthorProfile={handleViewAuthorProfile}
             />
           )}
+
+          {activeTab === 'shorts' && currentUser && <ShortsPage />}
 
           {activeTab === 'post' && currentUser && (
             <PostComposerPage

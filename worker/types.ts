@@ -39,6 +39,11 @@ export interface Env {
   // Secret that keys the hash of roll numbers (wrangler secret put ROLL_KEY_SECRET). Required in production.
   ROLL_KEY_SECRET?: string;
 
+  // YouTube Data API v3 key for the Shorts section (wrangler secret put YOUTUBE_API_KEY). Without it Shorts stay empty.
+  YOUTUBE_API_KEY?: string;
+  // Country code used to drop videos blocked there and bias results (default PK)
+  SHORTS_REGION?: string;
+
   // 'false' lets people sign up without scanning their card (they stay 'unverified'). Anything else requires the scan.
 }
 

@@ -1,7 +1,7 @@
 import React from 'react';
-import { Home, Search, PlusSquare, User } from 'lucide-react';
+import { Home, Search, PlusSquare, Clapperboard, User } from 'lucide-react';
 
-export type AppTab = 'feed' | 'search' | 'post' | 'profile' | 'signin' | 'signup' | 'messages' | 'settings' | 'admin';
+export type AppTab = 'feed' | 'search' | 'post' | 'shorts' | 'profile' | 'signin' | 'signup' | 'messages' | 'settings' | 'admin';
 
 interface BottomTabBarProps {
   activeTab: AppTab;
@@ -18,6 +18,7 @@ const TABS: Array<{ tab: AppTab; label: string; Icon: typeof Home; fillWhenActiv
   { tab: 'feed', label: 'Feed', Icon: Home, fillWhenActive: true },
   { tab: 'search', label: 'Search', Icon: Search, fillWhenActive: false },
   { tab: 'post', label: 'New post', Icon: PlusSquare, fillWhenActive: false },
+  { tab: 'shorts', label: 'Shorts', Icon: Clapperboard, fillWhenActive: false },
   { tab: 'profile', label: 'Profile', Icon: User, fillWhenActive: true },
 ];
 

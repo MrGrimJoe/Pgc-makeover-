@@ -27,3 +27,11 @@ Limits checked against Cloudflare's docs on 2026-10-26. Check again before launc
 - Posting, liking, commenting, messaging: 1 request and 1 to 4 rows each.
 
 At about 300 rows written per student per day, 100,000 rows is roughly 300 daily-active students. Past that, the $5 Workers Paid plan (50 million rows written per month included) is the honest fix; moving "seen" and topic learning onto the phone (the feed pipeline already keeps a local history) is the free one.
+
+## Shorts budget
+- **Worker requests:** one `GET /api/shorts` per page of 8, plus one `POST .../signal` per short watched (like, skip and report add more). Someone who scrolls 40 shorts a day spends about 50 requests, so 100 students come to about 5,000 of the 100,000. If it grows, batch the signals into one request per page (not done yet).
+- **D1 rows written:** each reaction writes 1 row for the person and short, updates 1 row of the short's counters, and upserts 1 to 4 interest rows (one per topic tag): 3 to 6 rows. 40 shorts is roughly 120 to 240 rows a day per student, so **Shorts about doubles the per-student write budget** in the section above. Past roughly 150 active students the $5 plan is the honest fix; batching and skipping the interest write for a short watched under 2 seconds would also help.
+- **Rows read:** the list reads at most 200 candidates plus a seen-check per candidate; the hourly ingest reads the active pool (under about 1,000 rows).
+- **Cron:** the ingest runs after expiry and trends in the same Worker run, and the free plan allows 50 D1 queries and subrequests per run. The ingest needs about 12 queries and 2 to 3 YouTube calls. If a midnight expiry run eats the budget the ingest fails once, logs `[cron] shorts failed`, and tries the same topic again the next hour (the topic is logged only after it succeeds).
+- **YouTube quota:** about 2,400 units a day for searching (24 searches at 100), 1 per 50 videos re-checked. The free allowance is 10,000.
+

@@ -1,12 +1,13 @@
 # App structure (page map)
 
-This is the contract for where each feature lives. Navigation: bottom tabs Home, Search, New post, Profile; Messages is the top-right icon.
+This is the contract for where each feature lives. Navigation: bottom tabs Home, Search, New post, Shorts, Profile; Messages is the top-right icon.
 
 | Page | What lives there |
 |---|---|
 | Home | A dismissible install banner when installing is possible (see README, "Install as an app"). Feed (For you, Following). Post cards: avatar (picture or initial), username, class, expiry chip, text, photos, poll, a sticker/GIF if the post has one. Like, comment, report. |
 | Search | Search box, My class / Campus / Everyone tabs, trending, suggested people. |
 | New post | Text, plus exactly one of: photos (up to 4), a poll, or one sticker/GIF. Expiry note. |
+| Shorts | A separate vertical scroll of streamed videos, ranked per person (never mixed into Home). One embedded player at a time; title, like, sound, report and next sit under the video. See README, "Shorts". |
 | Messages list | Conversations; previews show "Photo", "Sticker", "GIF" for non-text messages. |
 | Chat | Header (avatar, name, menu with Block and Report), background, messages, typing bar, picker panel, media viewer. |
 | Profile | Wallpaper header, stats, posts grid. Own profile: Edit profile, Settings (gear), Sign out. Others: Follow, Message, menu (Block, Report). |
@@ -34,3 +35,6 @@ Where the code lives:
 Out of scope for now: drawing and text editing on media (the preview offers rotate, crop to a shape, and "Send as" only), third-party GIF search, per-chat backgrounds.
 
 Stickers and GIFs (bundled packs with permanent numbering, uploaded ones, keys in chats, posts and comments) are built; the bundled pack is a **placeholder** until the real art is added (README, "Stickers and GIFs"). The profile background from your own image and polls (Phase 5) are built. See `docs/STATUS.md`.
+
+Shorts: `src/pages/ShortsPage.tsx`, `src/components/ShortPlayer.tsx`, `src/lib/shorts-player.ts` (embed address, player messages, watch timer), `src/lib/shorts-api.ts`; server in `worker/shorts/` (`provider.ts`, `ingest.ts`, `controller.ts`) and `shared/shorts.ts` (topics, ranking). Migration 018.
+

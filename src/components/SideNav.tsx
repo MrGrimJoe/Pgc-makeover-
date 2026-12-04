@@ -1,5 +1,5 @@
 import React, { useCallback, useLayoutEffect, useState } from 'react';
-import { Home, Search, PlusSquare, MessageSquare, User, Settings, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
+import { Home, Search, PlusSquare, Clapperboard, MessageSquare, User, Settings, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
 import type { AppTab } from './BottomTabBar.tsx';
 import type { Layout } from '../lib/layout.ts';
 
@@ -19,6 +19,7 @@ const ITEMS: Array<{ tab: AppTab; label: string; Icon: LucideIcon }> = [
   { tab: 'feed', label: 'Feed', Icon: Home },
   { tab: 'search', label: 'Search', Icon: Search },
   { tab: 'post', label: 'New post', Icon: PlusSquare },
+  { tab: 'shorts', label: 'Shorts', Icon: Clapperboard },
   { tab: 'messages', label: 'Messages', Icon: MessageSquare },
   { tab: 'profile', label: 'Profile', Icon: User },
 ];

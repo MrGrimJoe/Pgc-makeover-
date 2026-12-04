@@ -25,6 +25,8 @@ import { buildMeResponse } from './me.ts';
 import { handleAppealRoutes, issueAppealTicket } from './appeals.ts';
 import { handleAcademicRoutes } from './academic.ts';
 import { handleFeedPipelineRoutes } from './feed-pipeline/controller.ts';
+import { handleShortsRoutes } from './shorts/controller.ts';
+import { runShortsIngest } from './shorts/ingest.ts';
 import { effectiveRole, handleAdminRoute, legacyAdminGate } from './admin.ts';
 import { DEFAULT_PRESET_IDS } from '../shared/presets.ts';
 import {
@@ -415,6 +417,11 @@ export default {
     } catch (err) {
       console.error('[cron] storage deletes failed', err instanceof Error ? err.message : err);
     }
+    try {
+      await runShortsIngest(env);
+    } catch (err) {
+      console.error('[cron] shorts failed', err instanceof Error ? err.message : err);
+    }
   },
 
   async fetch(request: Request, env: Env, _ctx?: ExecutionContext): Promise<Response> {
@@ -459,6 +466,10 @@ export default {
     // Feed pipeline: packaged SAFE/WILD batches for the phone's local cache (/api/v1/feed/bootstrap and /next)
     const pipelineResponse = await handleFeedPipelineRoutes(request, env, pathname, { hydratePosts, getBlockedUserIds });
     if (pipelineResponse) return pipelineResponse;
+
+    // Shorts: ranked streamed videos in their own section (GET /api/shorts, POST /api/shorts/:id/signal)
+    const shortsResponse = await handleShortsRoutes(request, env, pathname);
+    if (shortsResponse) return shortsResponse;
 
     // Appeals from suspended or banned students (ticket cookie, no session)
     const appealResponse = await handleAppealRoutes(request, env, pathname);
