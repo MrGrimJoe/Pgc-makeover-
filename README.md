@@ -3327,3 +3327,11 @@ A separate scroll of short videos, in its own tab (Clapperboard icon), ranked fo
 
 **Before launch, check:** YouTube's current API Services Terms and Developer Policies (they change); that the key is restricted in Google Cloud Console; and Shorts on a real phone (see `docs/STATUS.md`, "Not verified").
 
+
+## GIPHY
+
+Paste your key into `GIPHY_API_KEY` in `wrangler.toml`, then `npm run deploy`. For local development, run with `GIPHY_API_KEY=... npm run dev`. Empty = off.
+
+- The phone calls GIPHY directly, so signed-in people can see the key. Do not reuse it elsewhere.
+- GIPHY's developer terms forbid caching or storing copies: only GIF ids are saved, GIPHY GIFs need a connection, and showing them counts against the hourly limit (100 calls on a free beta key, shared by everyone).
+- Before applying for a production key, add GIPHY's official "Powered by GIPHY" logo from their brand pack in `src/components/Giphy.tsx` (it is text for now).

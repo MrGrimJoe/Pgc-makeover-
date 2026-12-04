@@ -238,3 +238,10 @@ nav[data-nav="bottom"] { background: color-mix(in srgb, var(--bg) 82%, transpare
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { nav[data-nav="bottom"] { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @keyframes heart-burst { 0% { opacity: 0; transform: scale(0.4); } 30% { opacity: 1; transform: scale(1.15); } 100% { opacity: 0; transform: scale(1); } }
 .heart-burst { position: absolute; inset: 0; margin: auto; width: 96px; height: 96px; color: #fff; fill: var(--yellow); pointer-events: none; animation: heart-burst 700ms ease-out forwards; }
+
+/* Search, profile and messages share the feed's rounded sheets and pill controls */
+.screen .field-box { border-radius: 999px; background: var(--tint); border-color: transparent; padding-inline: 16px; }
+.screen button[class*="rounded-[8px]"] { border-radius: 999px; }
+.screen .grid > button, .screen .grid > a { border-radius: 14px; overflow: hidden; }
+.screen ul > li > button, .screen button[class*="min-h-[56px]"] { border-radius: 16px; }
+.screen div[class*="min-h-[56px]"] { margin: 6px 8px; border: 1px solid var(--line); border-radius: 18px; }

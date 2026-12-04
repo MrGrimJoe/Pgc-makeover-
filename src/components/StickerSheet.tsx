@@ -27,7 +27,7 @@ export const StickerSheet: React.FC<StickerSheetProps> = ({ stickerKey, media = 
 
   // A bundled sticker can already be a favorite; an uploaded one is copied, so its state is only known after adding
   useEffect(() => {
-    if (parsed?.kind !== 'app') return;
+    if (!parsed || parsed.kind === 'usr') return;
     let cancelled = false;
     fetchFavoriteKeys()
       .then((keys) => { if (!cancelled && keys.includes(stickerKey)) setFavoriteKey(stickerKey); })
@@ -37,7 +37,7 @@ export const StickerSheet: React.FC<StickerSheetProps> = ({ stickerKey, media = 
 
   const resolved = parsed?.kind === 'app' ? resolveBundled(parsed.pack, parsed.number) : null;
   const row = parsed?.kind === 'usr' ? media.find((m) => m.id === parsed.mediaId) : undefined;
-  const animated = resolved?.status === 'ok' ? resolved.item.kind === 'gif' : row ? row.kind === 'gif' || row.kind === 'video' : false;
+  const animated = parsed?.kind === 'giphy' ? true : resolved?.status === 'ok' ? resolved.item.kind === 'gif' : row ? row.kind === 'gif' || row.kind === 'video' : false;
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

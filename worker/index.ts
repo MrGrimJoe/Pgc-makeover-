@@ -3474,6 +3474,13 @@ export default {
       return removeFromLibrary(env, auth.user.id, pathname.slice('/api/stickers/library/'.length));
     }
 
+    // GET /api/config/giphy - the phone talks to GIPHY itself, so it needs the key (null = switched off)
+    if (pathname === '/api/config/giphy' && method === 'GET') {
+      const auth = await authenticateRequest(request, env.DB);
+      if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ key: env.GIPHY_API_KEY || null });
+    }
+
     // Favorites: a bundled sticker is starred by key; someone else's upload is copied into the person's own library
     if (pathname === '/api/stickers/favorites' && (method === 'GET' || method === 'POST')) {
       const auth = await authenticateRequest(request, env.DB);

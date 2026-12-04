@@ -56,6 +56,7 @@ async function startServer() {
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || (isDev ? 'PLACEHOLDER' : ''),
     ENVIRONMENT: isDev ? 'development' : 'production',
     ROLL_KEY_SECRET: process.env.ROLL_KEY_SECRET,
+    GIPHY_API_KEY: process.env.GIPHY_API_KEY,
   };
 
   // Mount API router directly to the Cloudflare Worker fetch handler

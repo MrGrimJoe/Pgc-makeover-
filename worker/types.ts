@@ -41,6 +41,8 @@ export interface Env {
 
   // YouTube Data API v3 key for the Shorts section (wrangler secret put YOUTUBE_API_KEY). Without it Shorts stay empty.
   YOUTUBE_API_KEY?: string;
+  // GIPHY API key (optional). It is handed to signed-in phones on purpose: GIPHY requires requests to come from the app itself.
+  GIPHY_API_KEY?: string;
   // Country code used to drop videos blocked there and bias results (default PK)
   SHORTS_REGION?: string;
 

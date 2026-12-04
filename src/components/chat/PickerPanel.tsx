@@ -6,6 +6,8 @@ import { appKey, bundledUrl, parseStickerKey, resolveBundled } from '../../../sh
 import { loadRecent, saveRecent } from '../../lib/recent-stickers.ts';
 import { usePrefersReducedMotion } from '../../lib/motion.ts';
 import { fetchFavoriteKeys, removeFavorite } from '../../lib/favorites.ts';
+import { GiphySearch, GiphyView, useGiphyKey } from '../Giphy.tsx';
+import { recallLibrary, rememberLibrary } from '../../lib/offline-library.ts';
 import { EditFlow } from '../EditFlow.tsx';
 
 export interface LibraryEntry {
@@ -78,15 +80,18 @@ export const PickerPanel: React.FC<PickerPanelProps> = ({ userId, onPick, onAddF
     try {
       const res = await fetch('/api/stickers/library');
       if (!res.ok) throw new Error('Could not load your stickers.');
-      setItems(((await res.json()) as { items: LibraryEntry[] }).items ?? []);
+      const list = ((await res.json()) as { items: LibraryEntry[] }).items ?? [];
+      setItems(list);
+      rememberLibrary(userId, list);
       setError(null);
       // Starred bundled stickers; a failure here only hides them
       setFavKeys(await fetchFavoriteKeys().catch(() => []));
     } catch (e) {
-      setError((e as Error).message);
-      setItems([]);
+      const saved = recallLibrary(userId);
+      setError(saved ? 'You are offline. Showing what is saved on this phone.' : (e as Error).message);
+      setItems(saved ?? []);
     }
-  }, []);
+  }, [userId]);
   useEffect(() => { void load(); }, [load, reloadKey]);
 
   const recentTiles = useMemo<Tile[]>(
@@ -99,6 +104,8 @@ export const PickerPanel: React.FC<PickerPanelProps> = ({ userId, onPick, onAddF
       }),
     [recent, kind]
   );
+  const giphy = useGiphyKey(tab === 'gifs');
+  const giphyFavorites = kind === 'gif' ? favKeys.filter((k) => k.startsWith('giphy:')) : [];
   const usrTile = (i: LibraryEntry): Tile => ({ key: `usr:${i.media_id}`, kind, src: `/api/media/${encodeURIComponent(i.media_id)}`, alt: kind === 'gif' ? 'GIF' : 'Sticker' });
   const mineTiles = useMemo<Tile[]>(
     () => (items ?? []).filter((i) => i.kind === kind && i.source !== 'favorite').map(usrTile),
@@ -127,6 +134,7 @@ export const PickerPanel: React.FC<PickerPanelProps> = ({ userId, onPick, onAddF
     ...(recentTiles.length > 0 ? [{ id: 'recent', label: 'Recent' }] : []),
     { id: 'favorites', label: 'Favorites' },
     { id: 'mine', label: 'Mine' },
+    ...(giphy && kind === 'gif' ? [{ id: 'giphy', label: 'GIPHY' }, { id: 'giphy-saved', label: 'GIPHY saved' }] : []),
     ...packs.map(({ pack }) => ({ id: pack.id, label: pack.name })),
   ];
   const active = chips.some((c) => c.id === chip) ? chip! : recentTiles.length > 0 ? 'recent' : favoriteTiles.length > 0 ? 'favorites' : mineTiles.length > 0 || packs.length === 0 ? 'mine' : packs[0]!.pack.id;
@@ -183,7 +191,17 @@ export const PickerPanel: React.FC<PickerPanelProps> = ({ userId, onPick, onAddF
       {error && <p role="alert" className="m-0 px-3 text-[0.866667rem] text-[var(--danger,#B23A40)]">{error}</p>}
       <div className="flex-1 overflow-y-auto p-2">
         {items === null && active === 'mine' && <p className="text-[0.866667rem] text-[var(--muted,#5B6577)] p-2 m-0" aria-busy="true">Loading...</p>}
-        {items !== null && tiles.length === 0 && (
+        {active === 'giphy' && giphy && <GiphySearch apiKey={giphy} onPick={(key) => onPick(key, 'gif')} />}
+        {active === 'giphy-saved' && (
+          giphyFavorites.length === 0 ? <p className="text-[0.866667rem] text-[var(--muted,#5B6577)] p-3 m-0">Tap a GIPHY GIF in a chat or post to save it here. These need a connection.</p> : (
+            <ul className="grid grid-cols-3 gap-2 list-none m-0 p-0">
+              {giphyFavorites.map((k) => (
+                <li key={k}><button type="button" onClick={() => onPick(k, 'gif')} aria-label="Send saved GIF" className="w-full p-0 border-0 bg-transparent cursor-pointer"><GiphyView id={k.slice(6)} size={96} /></button></li>
+              ))}
+            </ul>
+          )
+        )}
+        {items !== null && tiles.length === 0 && !active.startsWith('giphy') && (
           <p className="text-[0.866667rem] text-[var(--muted,#5B6577)] p-3 m-0">
             {active === 'favorites'
               ? `No favorite ${kind === 'gif' ? 'GIFs' : 'stickers'} yet. Tap one in a chat, post or comment and choose Add to favorites.`

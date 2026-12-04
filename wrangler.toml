@@ -24,6 +24,8 @@ crons = ["0 0 * * *", "0 * * * *"]
 # Non-secret environment variables
 [vars]
 ENVIRONMENT = "production"
+# GIPHY: paste your key between the quotes before deploying (empty = GIPHY is off). It reaches signed-in phones by design.
+GIPHY_API_KEY = ""
 # Secrets (configure via `npx wrangler secret put <KEY>`):
 # - GOOGLE_CLIENT_ID
 # - GOOGLE_CLIENT_SECRET

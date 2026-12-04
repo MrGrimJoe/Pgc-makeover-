@@ -3,6 +3,7 @@ import { ImageOff, Star } from 'lucide-react';
 import type { MediaItem } from '../../shared/schema.ts';
 import { bundledUrl, parseStickerKey, resolveBundled } from '../../shared/sticker-keys.ts';
 import { AnimatedMedia } from './chat/AnimatedMedia.tsx';
+import { GiphyView } from './Giphy.tsx';
 import { StickerSheet } from './StickerSheet.tsx';
 import { usePrefersReducedMotion } from '../lib/motion.ts';
 
@@ -42,7 +43,7 @@ export const StickerView: React.FC<StickerViewProps> = ({ favoritable = false, .
   const parsed = parseStickerKey(props.stickerKey);
   const content = <StickerContent {...props} failed={failed} onFailed={() => setFailed(true)} />;
   if (!favoritable || !parsed || failed) return content;
-  const animated = parsed.kind === 'app' ? bundledIsAnimated(parsed.pack, parsed.number) : (props.media ?? []).some((m) => m.id === parsed.mediaId && (m.kind === 'gif' || m.kind === 'video'));
+  const animated = parsed.kind === 'giphy' ? true : parsed.kind === 'app' ? bundledIsAnimated(parsed.pack, parsed.number) : (props.media ?? []).some((m) => m.id === parsed.mediaId && (m.kind === 'gif' || m.kind === 'video'));
   // With reduced motion an animated sticker waits behind its own Play button, so the options open from a corner button instead
   const corner = animated && reduced;
   return (
@@ -84,6 +85,8 @@ const StickerContent: React.FC<Omit<StickerViewProps, 'favoritable'> & { failed:
     }
     return <img src={url} alt={r.item.alt || 'Sticker'} width={size} height={size} onError={() => setFailed()} style={{ width: size, height: size }} className={`object-contain ${className}`} loading="lazy" />;
   }
+
+  if (parsed.kind === 'giphy') return <GiphyView id={parsed.giphyId} size={size} className={className} />;
 
   const row = media.find((m) => m.id === parsed.mediaId);
   const src = `/api/media/${encodeURIComponent(parsed.mediaId)}`;

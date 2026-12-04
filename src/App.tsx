@@ -25,6 +25,7 @@ import { MessagesPage } from './pages/MessagesPage.tsx';
 import { InstallBanner } from './components/InstallBanner.tsx';
 import { OfflineBanner } from './components/OfflineBanner.tsx';
 import { saveLastMe, loadLastMe, clearLastMe } from './lib/last-session.ts';
+import { forgetLibrary } from './lib/offline-library.ts';
 import { AcademicBanner } from './components/AcademicBanner.tsx';
 
 /** What the OAuth callback asked for, read once from the URL (/?signup=1 or /?auth=no_account). */
@@ -150,6 +151,7 @@ export default function App() {
     } finally {
       // Cached posts, history and learned preferences must not stay on the phone for the next person
       clearLastMe();
+      if (currentUser) forgetLibrary(currentUser.user.id);
       if (currentUser) await forgetFeedDataFor(currentUser.user.id);
       setCurrentUser(null);
       setActiveTab('signin');

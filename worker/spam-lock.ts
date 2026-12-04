@@ -10,7 +10,7 @@ export async function getSpamLockUntil(db: D1Database, userId: string, nowMs = D
     .prepare(
       `SELECT COUNT(*) AS n, MAX(created_at) AS newest FROM spam_strikes
        WHERE user_id = ? AND created_at > ?
-         AND created_at > COALESCE((SELECT MAX(created_at) FROM posts WHERE author_id = ?), '')`
+         AND created_at >= COALESCE((SELECT MAX(created_at) FROM posts WHERE author_id = ?), '')`
     )
     .bind(userId, since, userId)
     .first<{ n: number; newest: string | null }>();

@@ -26,7 +26,7 @@ export async function removeFavorite(stickerKey: string, fetchImpl: typeof fetch
   const parsed = parseStickerKey(stickerKey);
   if (!parsed) throw new Error('This sticker cannot be removed.');
   const res =
-    parsed.kind === 'app'
+    parsed.kind !== 'usr'
       ? await fetchImpl(`/api/stickers/favorites/${encodeURIComponent(stickerKey)}`, { method: 'DELETE' })
       : await fetchImpl(`/api/stickers/library/${encodeURIComponent(parsed.mediaId)}`, { method: 'DELETE' });
   if (!res.ok) throw await errorOf(res, 'Could not remove it.');

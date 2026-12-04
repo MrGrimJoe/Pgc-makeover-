@@ -20,6 +20,11 @@ export async function validateStickerKey(env: Env, key: unknown, userId: string)
   const parsed = parseStickerKey(key);
   if (!parsed) return { ok: false, status: 400, error: 'Invalid sticker key' };
 
+  if (parsed.kind === 'giphy') {
+    if (!env.GIPHY_API_KEY) return { ok: false, status: 400, error: 'GIPHY is not switched on' };
+    return { ok: true, key: key as string, mediaId: null, kind: 'gif' };
+  }
+
   if (parsed.kind === 'app') {
     const r = resolveBundled(parsed.pack, parsed.number);
     if (r.status === 'retired') return { ok: false, status: 400, error: 'This sticker is no longer available' };
@@ -69,8 +74,8 @@ export async function addFavorite(env: Env, userId: string, stickerKey: unknown)
   }
   const now = new Date().toISOString();
 
-  if (parsed.kind === 'app') {
-    const r = resolveBundled(parsed.pack, parsed.number);
+  if (parsed.kind === 'app' || parsed.kind === 'giphy') {
+    const r = parsed.kind === 'app' ? resolveBundled(parsed.pack, parsed.number) : ({ status: 'ok', item: { kind: 'gif' as const } } as const);
     if (r.status !== 'ok') return jsonResponse({ error: r.status === 'retired' ? 'This sticker is no longer available' : 'Unknown sticker' }, 400);
     const key = stickerKey as string;
     const have = await env.DB.prepare('SELECT 1 FROM sticker_favorites WHERE user_id = ? AND sticker_key = ?').bind(userId, key).first();
@@ -168,7 +173,8 @@ export async function removeFavoriteKey(env: Env, userId: string, rawKey: string
   } catch {
     return jsonResponse({ error: 'Invalid sticker key' }, 400);
   }
-  if (parseStickerKey(key)?.kind !== 'app') return jsonResponse({ error: 'Invalid sticker key' }, 400);
+  const kind = parseStickerKey(key)?.kind;
+  if (kind !== 'app' && kind !== 'giphy') return jsonResponse({ error: 'Invalid sticker key' }, 400);
   const res = await env.DB.prepare('DELETE FROM sticker_favorites WHERE user_id = ? AND sticker_key = ?').bind(userId, key).run();
   if (!res.meta || res.meta.changes === 0) return jsonResponse({ error: 'Not in your favorites' }, 404);
   return jsonResponse({ success: true });
