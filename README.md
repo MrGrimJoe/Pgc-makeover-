@@ -40,7 +40,7 @@ Milestone 1 foundation for Dialtone, built with React, strict TypeScript, Vite, 
    - Authorization Code flow using `code_challenge` (SHA-256 / `S256`).
    - Ephemeral `oauth_state` cookie stores `state`, `code_verifier`, and `nonce`.
    - ID Token verification validates issuer, audience (`GOOGLE_CLIENT_ID`), expiration, `nonce`, and requires `email_verified`.
-   - Mock login paths (`mock=true`, `mock_` codes) are strictly disabled in production (`env.ENVIRONMENT !== 'development'`).
+   - The Worker has no test sign-in. Local sign-in is a stand-in for Google in `dev/`, which is never deployed.
 2. **HttpOnly Cookies**:
    - Session identifiers are stored exclusively in `HttpOnly; Secure; SameSite=Lax; Path=/` cookies.
    - Zero tokens are stored in `localStorage` or `sessionStorage`.
@@ -101,7 +101,7 @@ curl -i -X PATCH http://localhost:8787/api/me -H "Content-Type: application/json
 
 ## Dev mode
 
-The on-screen shortcuts (the development bar and the "Sign up as test user" button) have been removed. The server's mock sign-in remains for tests and local development: open `/api/auth/google?mock=true&intent=signup`. It is rejected when `ENVIRONMENT` is `production`.
+The Worker only runs the real Google flow. When `npm run dev` has no real Google client ID, `dev/fake-google.ts` stands in for Google: **Log in** and **Sign up** work without an account, and `/api/auth/google?as=alice` signs in as a seeded user. It is not part of the Worker, so it cannot reach production.
 
 ---
 
@@ -136,7 +136,7 @@ npm test
 Executes Vitest tests verifying:
 - Username normalization and validation
 - Zod schema validation
-- Rejection of mock auth in production
+- No test sign-in in production
 - Auth callback rejection on bad OAuth state
 - 401 Unauthorized rejection on `PATCH /api/me` and `GET /api/users/:username` without session
 - Strict isolation preventing a user from editing another user's profile
@@ -288,7 +288,7 @@ Verify that your deployed instance functions properly at `https://<APP_URL>`:
 
 ### 9. "Before Inviting Students" Checklist
 Before opening the platform to real students, verify all production hardening criteria:
-- [x] **Remove dev sign-in shortcuts from the UI** (the server mock stays, rejected in production).
+- [x] **Remove dev sign-in shortcuts from the UI** and the server's test sign-in (local sign-in now lives in `dev/`).
 - [ ] **Verify `wrangler.toml` configuration**:
   - `database_id` is set to the real provisioned D1 UUID (not `placeholder-d1-id`).
   - `ENVIRONMENT = "production"` under `[vars]`.
@@ -356,27 +356,11 @@ After deploying, check on the real site: Chrome DevTools, Application, Manifest 
 
 ## Stickers and GIFs
 
-> ### What ships now
-> Two real packs, 50 items each, built from the "ultra shrunk" bundle (all 128 x 128, about 350 KB in total):
-> - `public/stickers/memes/` (**Memes**, order 10): 50 still stickers (PNG), `01_LOL_sticker.png` to `50_DONE_sticker.png`.
-> - `public/stickers/reactions/` (**Reactions**, order 20): 50 animated WebP loops with the same 50 names (`01_LOL_reaction.webp` and so on). They are animated, so they appear in the GIFs tab.
->
-> The old placeholder pack was deleted and removed from `numbering.json` before launch (nothing real had used it), so no retired placeholder numbers ship. Numbers in the two packs are permanent from the first deploy: never rename or reorder files, only add new ones.
->
-> **To add a pack or more stickers:**
-> 1. Make a folder per pack: `public/stickers/<pack-id>/` (lowercase letters, digits and dashes, for example `cats`). Put a `pack.json` in it: `{ "name": "Cats", "order": 30 }` (lower `order` shows first). Optional `"alts": { "happy-cat.webp": "A happy cat" }` gives screen-reader text; otherwise the file name is used.
-> 2. Drop the images in. **Stickers:** transparent WebP or PNG, at most 300 KB each (512 x 512 is the recommended size; the current ones are 128 x 128 to stay tiny). **GIFs:** animated GIF or animated WebP, at most 3 MB each (keep them far smaller; every student downloads them). Keep the **whole** `public/stickers` folder under about 8 MB (the build warns above that).
-> 3. Run `npm run build:stickers`, then commit `shared/stickers.ts` and `public/stickers/numbering.json` together with the images. `npm run build` does this for you, and a test fails if the committed files are out of date.
+The app ships **no bundled stickers or GIFs**. People add their own, save ones they receive in chats, or search GIPHY. Messages that used one of the old bundled stickers now show an "Unavailable" tile.
 
-**How it works.** A sticker or GIF is referred to by a **key**, never a URL: `app:<pack>/<number>` for a bundled one, `usr:<mediaId>` for one a student uploaded. Messages, posts and comments store only the key and the screen looks it up. Using a bundled sticker writes **nothing to R2** (only the key is stored in D1); the images are static files cached for a year. Uploaded ones are stored in R2 like any media and counted in the person's quota. The server rejects any other key shape, unknown bundled numbers, retired numbers and uploads the sender cannot read.
+**How it works.** A sticker or GIF is referred to by a **key**, never a URL: `usr:<mediaId>` for one a student uploaded. Messages, posts and comments store only the key and the screen looks it up. Uploaded ones are stored in R2 like any media and counted in the person's quota. The server rejects any other key shape, unknown bundled numbers, retired numbers and uploads the sender cannot read.
 
-**Numbering is permanent and append-only** (`public/stickers/numbering.json`, maintained by `scripts/build-stickers.ts`):
-- A file keeps its number forever. New files get the next free number in their pack.
-- A removed file is marked *retired*. Its number is never reused, and old messages that used it show a placeholder.
-- A renamed file keeps its number only if its content is unchanged. **Replacing a file's content under the same file name keeps its number**, so you can improve a sticker later without breaking old messages.
-- Never edit `numbering.json` by hand and never delete it: it is the memory that keeps numbers from being reused.
-
-**Where they work:** chats, posts (one sticker/GIF instead of photos; text is still required) and comments (text and/or one sticker/GIF). The picker has Stickers and GIFs tabs with **Recent** (remembered on the device only), **Mine** (your uploads; "Manage" removes them, "Add from phone" turns a picture or a clip into one) and a chip per bundled pack, and **Favorites** (see below). There is no third-party GIF search in this version; `src/lib/gif-providers.ts` only documents where one could be added.
+**Where they work:** chats, posts (one sticker/GIF instead of photos; text is still required) and comments (text and/or one sticker/GIF). The picker has Stickers and GIFs tabs with **Recent** (remembered on the device only), **Mine** (your uploads; "Manage" removes them, "Add from phone" turns a picture or a clip into one), and **Favorites** (see below). There is no third-party GIF search in this version; `src/lib/gif-providers.ts` only documents where one could be added.
 
 ---
 
@@ -435,7 +419,7 @@ Built on top of `2971c1d`. Each change is its own commit.
 - **Placeholder stickers and GIFs are still bundled** (see "Stickers and GIFs"): replace them before launch.
 - The sticker picker, the chat composer and the media preview have not been run on a real phone (see `docs/STATUS.md` for the full not-verified list).
 - Only Google sign-in exists. Other email providers need email verification and a mail service, and are left for later.
-- The dev sign-in buttons are gone from the UI; the server's mock sign-in remains for tests and local development.
+- There is no test sign-in in the app or the Worker (see Dev mode).
 - The block/unblock menu and blocked-users list in the UI have not been tested in a browser (the backend is covered by the attack suite).
 
 ---
@@ -466,7 +450,6 @@ Built on top of `2971c1d`. Each change is its own commit.
 
 - **Favorites.** Tap any sticker or GIF in a chat, post or comment: a sheet offers **Add to favorites** (tap again to remove) and **Add text** (still pictures only). A bundled sticker is stored as its key only (table `sticker_favorites`, nothing in R2). A sticker or GIF someone else uploaded is **copied on the server** into your own library (`sticker_library.source = 'favorite'`, your storage quota, per-person dedupe, 60 per hour), so it keeps working after the original expires. You can only favorite what you can already see (same rule as reading the file; outsiders get the same 404 as for a file that does not exist). Favorites appear on the picker's **Favorites** chip; removing one from there removes the key, or deletes your copy. Limit: 200 favorites plus the 200-item library. Needs migration `017_sticker_favorites.sql`.
 - **Add text (memes).** Any still picture can get text: **Edit** in the chat viewer and in the new full-screen viewer for post photos, **Add text** in the preview before sending, and an **Add text** button on photos in the New post page. Up to 8 text boxes (drag on the picture, or use the Size / Across / Up and down sliders), colours, outline, ALL CAPS, Meme or Plain letters. The text is drawn again at full size when you press Done and goes through the normal photo compression (1600 px, WebP/JPEG). Afterwards: Download, Share, Save as sticker, Edit again, and in a chat **Send in this chat**. Animated GIFs and clips cannot be edited (they would lose their movement). Code: `src/lib/image-edit.ts` (pure layout and drawing), `ImageEditor`, `EditFlow`, `EditedResult`, `PhotoViewer`, `StickerSheet`.
-- **Meme templates.** Put the template pictures in a pack folder under `public/stickers/<pack>/` and set `"template": true` in its `pack.json` (see the existing packs). In the picker, tapping a template opens the editor (and the finished picture goes to the preview in a chat, or into the post as a photo) instead of sending the template itself. Use pictures at least 500 px wide so the text stays sharp; the 128 px sticker packs are too small for good memes. Run `npm run build:stickers` (also part of `npm run build`) after adding them.
 
 ## API Routes Reference
 

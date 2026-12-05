@@ -1,6 +1,6 @@
+import './fixtures/packs.ts';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { makeEnv, call, seedUser } from './_helpers.ts';
-import worker from '../worker/index.ts';
 import { STICKER_PACKS } from '../shared/stickers.ts';
 import { parseStickerKey, resolveBundled, bundledUrl, bundledKind, appKey } from '../shared/sticker-keys.ts';
 import { runPostLifecycleExpiry } from '../worker/jobs/expiry.ts';
@@ -241,17 +241,4 @@ describe('sticker keys in messages, posts and comments', () => {
     });
   });
 
-  describe('static files', () => {
-    it('serves bundled stickers with a one-year immutable cache and nosniff (positive control: the file is served)', async () => {
-      const assets = { fetch: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/webp' } }) };
-      const withAssets = { ...env, ASSETS: assets } as Env;
-      const res = await worker.fetch(new Request(`http://localhost:3000/stickers/${pack.id}/${still.file}?v=${still.v}`), withAssets);
-      expect(res.status).toBe(200);
-      expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
-      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
-      // other static files are not given the long cache
-      const other = await worker.fetch(new Request('http://localhost:3000/index.html'), withAssets);
-      expect(other.headers.get('Cache-Control')).not.toBe('public, max-age=31536000, immutable');
-    });
-  });
 });

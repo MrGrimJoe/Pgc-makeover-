@@ -36,5 +36,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "worker", "shared", "tests", "server.ts", "vite.config.ts"]
+  "include": ["src", "worker", "shared", "dev", "tests", "server.ts", "vite.config.ts"]
 }

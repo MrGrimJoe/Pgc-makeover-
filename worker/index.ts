@@ -443,7 +443,7 @@ export default {
     const cookieSameSite = (isDevelopment || isTest) && isHttps ? ('None' as const) : ('Lax' as const);
     const cookiePartitioned = (isDevelopment || isTest) && isHttps;
 
-    // CLEANUP #1: Revert oauth_state cookie to Path=/api/auth/callback outside development
+    // Local previews can sit behind a proxy that rewrites paths, so development widens the cookie path
     const oauthCookiePath = (isDevelopment || isTest) ? '/' : '/api/auth/callback';
 
     // CORS / preflight
@@ -485,22 +485,11 @@ export default {
 
     // GET /api/auth/google - Initiate Google Sign-In with PKCE
     if (pathname === '/api/auth/google' && method === 'GET') {
-      const isMockRequested =
-        url.searchParams.get('mock') === 'true' || env.GOOGLE_CLIENT_ID === 'PLACEHOLDER';
-      const asUser = url.searchParams.get('as');
       const intentParam = url.searchParams.get('intent') ?? 'login';
       if (intentParam !== 'login' && intentParam !== 'signup') {
         return jsonResponse({ error: 'intent must be login or signup' }, 400);
       }
       const intent: 'login' | 'signup' = intentParam;
-
-      if (asUser !== null && !isDevelopment) {
-        return jsonResponse({ error: 'User switching is only allowed in development' }, 400);
-      }
-
-      if (isMockRequested && !isDevelopment && !isTest) {
-        return jsonResponse({ error: 'Mock authentication is disabled in production' }, 400);
-      }
 
       const state = generateRandomString(24);
       const codeVerifier = generateRandomString(32);
@@ -518,32 +507,6 @@ export default {
       };
 
       const encodedStateCookie = encodeOAuthState(statePayload);
-
-      if (isMockRequested) {
-        const asQuery = asUser ? `&as=${encodeURIComponent(asUser)}` : '';
-        // Lets tests and previews sign up as different mock Google accounts
-        const mockQuery = ['mock_sub', 'mock_email', 'mock_name']
-          .map((k) => (url.searchParams.get(k) ? `&${k}=${encodeURIComponent(url.searchParams.get(k)!)}` : ''))
-          .join('');
-        const mockRedirect = (isDevelopment || isTest)
-          ? `/api/auth/callback?code=mock_code&state=${encodeURIComponent(state)}&mock=true&intent=${intent}${asQuery}${mockQuery}`
-          : `${redirectUri}?code=mock_code&state=${encodeURIComponent(state)}&mock=true&intent=${intent}${asQuery}${mockQuery}`;
-
-        return new Response(null, {
-          status: 302,
-          headers: {
-            Location: mockRedirect,
-            'Set-Cookie': serializeCookie('oauth_state', encodedStateCookie, {
-              path: oauthCookiePath,
-              maxAge: 600,
-              httpOnly: true,
-              secure: cookieSecure,
-              sameSite: cookieSameSite,
-              partitioned: cookiePartitioned,
-            }),
-          },
-        });
-      }
 
       const params = new URLSearchParams({
         client_id: env.GOOGLE_CLIENT_ID,
@@ -578,13 +541,6 @@ export default {
       const code = url.searchParams.get('code');
       const state = url.searchParams.get('state');
       const errorParam = url.searchParams.get('error');
-      const isMock = url.searchParams.get('mock') === 'true';
-      const asUser = url.searchParams.get('as');
-
-      if (asUser !== null && !isDevelopment) {
-        return jsonResponse({ error: 'User switching is only allowed in development' }, 400);
-      }
-
       if (errorParam) {
         return jsonResponse({ error: 'Authentication was denied or encountered an error' }, 400);
       }
@@ -593,106 +549,67 @@ export default {
         return jsonResponse({ error: 'Missing code or state in OAuth callback' }, 400);
       }
 
-      if (isMock && !isDevelopment && !isTest) {
-        return jsonResponse({ error: 'Mock authorization is disabled in production' }, 400);
-      }
-
       const cookies = parseCookies(request.headers.get('Cookie'));
       const rawStateCookie = cookies['oauth_state'];
-      if (!rawStateCookie && (!isMock || (!isDevelopment && !isTest))) {
+      if (!rawStateCookie) {
         return jsonResponse({ error: 'Missing OAuth state cookie' }, 400);
       }
 
-      const oauthState = rawStateCookie ? decodeOAuthState(rawStateCookie) : null;
-      if (!oauthState && (!isMock || (!isDevelopment && !isTest))) {
+      const oauthState = decodeOAuthState(rawStateCookie);
+      if (!oauthState) {
         return jsonResponse({ error: 'Invalid or corrupt OAuth state' }, 400);
       }
 
-      if (oauthState) {
-        if (Date.now() - oauthState.createdAt > 10 * 60 * 1000) {
-          return jsonResponse({ error: 'OAuth session expired. Please sign in again.' }, 400);
-        }
+      if (Date.now() - oauthState.createdAt > 10 * 60 * 1000) {
+        return jsonResponse({ error: 'OAuth session expired. Please sign in again.' }, 400);
+      }
 
-        if (oauthState.state !== state) {
-          return jsonResponse({ error: 'Invalid OAuth state parameter' }, 400);
-        }
+      if (oauthState.state !== state) {
+        return jsonResponse({ error: 'Invalid OAuth state parameter' }, 400);
       }
 
       let providerSubject: string;
       let displayName: string;
       let email: string | null = null;
-      let targetUserRow: UserRow | null = null;
 
-      if (isMock) {
-        if (asUser && isDevelopment) {
-          const normalized = normalizeUsername(asUser);
-          const profile = await env.DB.prepare(
-            'SELECT user_id, display_name FROM profiles WHERE username_normalized = ?'
-          )
-            .bind(normalized)
-            .first<{ user_id: string; display_name: string }>();
+      const redirectUri = `${env.APP_URL || url.origin}/api/auth/callback`;
 
-          if (!profile) {
-            return jsonResponse({ error: `User @${asUser} not found` }, 400);
-          }
+      const tokenParams = new URLSearchParams({
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        code,
+        grant_type: 'authorization_code',
+        redirect_uri: redirectUri,
+        code_verifier: oauthState.codeVerifier,
+      });
 
-          targetUserRow = await env.DB.prepare('SELECT id, provider_subject, created_at, status FROM users WHERE id = ?')
-            .bind(profile.user_id)
-            .first<UserRow>();
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: tokenParams.toString(),
+      });
 
-          if (!targetUserRow) {
-            return jsonResponse({ error: `User account for @${asUser} not found` }, 400);
-          }
-
-          providerSubject = targetUserRow.provider_subject;
-          displayName = profile.display_name;
-        } else {
-          // Mock_* params pick which mock Google account signs in
-          const mockSub = url.searchParams.get('mock_sub');
-          providerSubject = mockSub ? `mock-google-sub-${mockSub}`.slice(0, 100) : 'mock-google-sub-12345';
-          displayName = (url.searchParams.get('mock_name') || 'Test User').slice(0, 100);
-          email = (url.searchParams.get('mock_email') || '').slice(0, 200) || null;
-        }
-      } else {
-        const redirectUri = `${env.APP_URL || url.origin}/api/auth/callback`;
-
-        const tokenParams = new URLSearchParams({
-          client_id: env.GOOGLE_CLIENT_ID,
-          client_secret: env.GOOGLE_CLIENT_SECRET,
-          code,
-          grant_type: 'authorization_code',
-          redirect_uri: redirectUri,
-          code_verifier: oauthState?.codeVerifier || '',
-        });
-
-        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: tokenParams.toString(),
-        });
-
-        if (!tokenRes.ok) {
-          return jsonResponse({ error: 'Failed to authenticate with Google' }, 400);
-        }
-
-        const tokenData = (await tokenRes.json()) as { id_token?: string };
-        if (!tokenData.id_token) {
-          return jsonResponse({ error: 'Missing ID token from Google response' }, 400);
-        }
-
-        try {
-          const claims = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, oauthState?.nonce || '');
-          providerSubject = claims.sub;
-          displayName = claims.name || claims.email?.split('@')[0] || 'Dialtone User';
-          email = claims.email ? claims.email.slice(0, 200) : null;
-        } catch {
-          return jsonResponse({ error: 'Failed to verify Google identity token' }, 400);
-        }
+      if (!tokenRes.ok) {
+        return jsonResponse({ error: 'Failed to authenticate with Google' }, 400);
       }
 
-      const user = targetUserRow || (await env.DB.prepare('SELECT id, created_at, status FROM users WHERE provider_subject = ?')
+      const tokenData = (await tokenRes.json()) as { id_token?: string };
+      if (!tokenData.id_token) {
+        return jsonResponse({ error: 'Missing ID token from Google response' }, 400);
+      }
+
+      try {
+        const claims = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, oauthState.nonce);
+        providerSubject = claims.sub;
+        displayName = claims.name || claims.email?.split('@')[0] || 'Dialtone User';
+        email = claims.email ? claims.email.slice(0, 200) : null;
+      } catch {
+        return jsonResponse({ error: 'Failed to verify Google identity token' }, 400);
+      }
+
+      const user = await env.DB.prepare('SELECT id, created_at, status FROM users WHERE provider_subject = ?')
         .bind(providerSubject)
-        .first<UserRow>());
+        .first<UserRow>();
 
       const clearOauthStateCookie = serializeCookie('oauth_state', '', {
         path: oauthCookiePath,
@@ -706,10 +623,8 @@ export default {
       // Log in and Sign up are separate. The callback never creates an account: an unknown Google
       // account either goes back to the login screen (intent=login) or gets a short-lived sign-up
       // ticket and moves on to onboarding (intent=signup).
-      const urlIntent = url.searchParams.get('intent');
       const intent: 'login' | 'signup' =
-        oauthState?.intent ??
-        ((isDevelopment || isTest) && urlIntent === 'signup' ? 'signup' : 'login');
+        oauthState.intent ?? 'login';
 
       if (!user) {
         if (intent !== 'signup') {

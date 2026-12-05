@@ -3,7 +3,9 @@ import App from './App.tsx';
 import { LayoutProvider } from './lib/layout.ts';
 import { registerServiceWorker, startInstallCapture } from './lib/pwa.ts';
 import './index.css';
+import { applyTheme, getStoredTheme } from './lib/theme.ts';
 
+applyTheme(getStoredTheme());
 startInstallCapture();
 registerServiceWorker();
 

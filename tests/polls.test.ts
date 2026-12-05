@@ -1,3 +1,4 @@
+import './fixtures/packs.ts';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { makeEnv, call, seedUser, uploadPng, deepKeys } from './_helpers.ts';
 import { hydratePolls } from '../worker/polls.ts';

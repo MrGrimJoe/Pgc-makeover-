@@ -1,7 +1,9 @@
+import './fixtures/packs.ts';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import worker from '../worker/index.ts';
+import { localFetch } from '../dev/fake-google.ts';
 import { makeEnv, call, seedUser } from './_helpers.ts';
 import { clearRateLimits } from '../worker/rate-limit.ts';
 import type { Env } from '../worker/types.ts';
@@ -113,7 +115,7 @@ describe('suspended and banned accounts can only ask for a review', () => {
     });
 
     it(`${name}: the appeal ticket opens only the appeal routes`, async () => {
-      const start = await worker.fetch(new Request(`${BASE}/api/auth/google?intent=login&mock=true&as=${name}`), env);
+      const start = await localFetch(new Request(`${BASE}/api/auth/google?intent=login&mock=true&as=${name}`), env);
       const state = (start.headers.get('Set-Cookie') || '').split(';')[0]!;
       const loc = new URL(start.headers.get('Location')!, BASE);
       const back = await worker.fetch(new Request(`${BASE}${loc.pathname}${loc.search}`, { headers: { Cookie: state } }), env);

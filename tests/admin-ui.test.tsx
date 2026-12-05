@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './fixtures/packs.ts';
 import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach } from 'vitest';
 import { AdminPage } from '../src/pages/AdminPage.tsx';

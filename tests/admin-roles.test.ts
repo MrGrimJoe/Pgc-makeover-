@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import worker from '../worker/index.ts';
+import { localFetch } from '../dev/fake-google.ts';
 import { createSqliteD1 } from '../worker/db/sqlite-d1.ts';
 import { createMemoryR2Bucket } from '../worker/db/r2-shim.ts';
 import { ALL_MIGRATIONS, runMigrations } from '../worker/db/migrate.ts';
@@ -286,7 +287,7 @@ describe('admin roles: master, appointed admins (hot potato), standard users', (
   describe('signing in while suspended or banned', () => {
     const signIn = async (username: string) => {
       const devEnv: Env = { ...env, ENVIRONMENT: 'development' };
-      const start = await worker.fetch(new Request(`${BASE}/api/auth/google?intent=login&mock=true&as=${username}`), devEnv);
+      const start = await localFetch(new Request(`${BASE}/api/auth/google?intent=login&mock=true&as=${username}`), devEnv);
       const stateCookie = (start.headers.get('Set-Cookie') || '').split(';')[0]!;
       const callback = await worker.fetch(new Request(`${BASE}${new URL(start.headers.get('Location')!, BASE).pathname}${new URL(start.headers.get('Location')!, BASE).search}`, { headers: { Cookie: stateCookie } }), devEnv);
       return callback;

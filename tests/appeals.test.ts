@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import worker from '../worker/index.ts';
+import { localFetch } from '../dev/fake-google.ts';
 import { makeEnv, call, seedUser } from './_helpers.ts';
 import type { Env } from '../worker/types.ts';
 
 const BASE = 'http://localhost:3000';
 
 async function signIn(env: Env, username: string): Promise<Response> {
-  const start = await worker.fetch(new Request(`${BASE}/api/auth/google?intent=login&mock=true&as=${username}`), env);
+  const start = await localFetch(new Request(`${BASE}/api/auth/google?intent=login&mock=true&as=${username}`), env);
   const state = (start.headers.get('Set-Cookie') || '').split(';')[0]!;
   const loc = new URL(start.headers.get('Location')!, BASE);
   return worker.fetch(new Request(`${BASE}${loc.pathname}${loc.search}`, { headers: { Cookie: state } }), env);

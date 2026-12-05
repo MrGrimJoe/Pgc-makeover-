@@ -1,3 +1,4 @@
+import './fixtures/packs.ts';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { makeEnv, call, seedUser } from './_helpers.ts';
 import worker from '../worker/index.ts';

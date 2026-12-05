@@ -11,6 +11,8 @@ import { createSqliteD1 } from '../worker/db/sqlite-d1.ts';
 import { createMemoryR2Bucket } from '../worker/db/r2-shim.ts';
 import { runMigrations, ALL_MIGRATIONS } from '../worker/db/migrate.ts';
 import { CAMPUSES } from '../shared/campuses.ts';
+import '../tests/fixtures/packs.ts';
+import { localFetch } from '../dev/fake-google.ts';
 import { STICKER_PACKS } from '../shared/stickers.ts';
 import { runPostLifecycleExpiry } from '../worker/jobs/expiry.ts';
 
@@ -34,7 +36,7 @@ const call = async (method: string, path: string, o: any = {}) => {
   let body = o.raw; if (o.json !== undefined) { body = JSON.stringify(o.json); headers['Content-Type'] = 'application/json'; }
   if (o.form) body = o.form;
   let res: Response;
-  try { res = await worker.fetch(new Request('https://app.test' + path, { method, headers, body }), o.env || prod, {} as any); }
+  try { const req = new Request('https://app.test' + path, { method, headers, body }); res = o.env === dev && path.startsWith('/api/auth/google') ? await localFetch(req, dev) : await worker.fetch(req, o.env || prod, {} as any); }
   catch (e: any) { fives.push(`UNCAUGHT THROW ${method} ${path} -> ${String(e.message).split('\n')[0].slice(0,90)}`); return { s: 599, j: null, text: '', h: new Headers() }; }
   const text = await res.text(); let j: any = null; try { j = JSON.parse(text); } catch {}
   if (res.status >= 500) fives.push(`${method} ${path} -> ${res.status} ${text.slice(0, 80)}`);

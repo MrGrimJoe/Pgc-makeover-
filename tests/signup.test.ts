@@ -302,9 +302,10 @@ describe('Sign up and log in', () => {
       expect(priv?.email).toBe('old@gmail.com');
     });
 
-    it('mock sign-in stays disabled in production', async () => {
+    it('production has no test sign-in: the old parameters just go to Google', async () => {
       const prod = { ...env, ENVIRONMENT: 'production' as const };
-      expect((await call(prod, 'GET', '/api/auth/google?mock=true&intent=signup&mock_sub=x')).status).toBe(400);
+      const start = await call(prod, 'GET', '/api/auth/google?mock=true&intent=signup&mock_sub=x&as=alice');
+      expect(start.headers.get('Location')).toMatch(/^https:\/\/accounts\.google\.com\//);
       expect((await call(prod, 'GET', '/api/auth/callback?code=mock_code&state=s&mock=true&intent=signup&mock_sub=x')).status).toBe(400);
     });
   });

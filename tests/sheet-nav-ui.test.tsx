@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './fixtures/packs.ts';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { BottomSheet, SHEET_CLOSE_MS } from '../src/components/BottomSheet.tsx';

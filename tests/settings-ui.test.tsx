@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './fixtures/packs.ts';
 import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { act } from 'react';

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './fixtures/packs.ts';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act } from 'react';
 import { Blob as NodeBlob } from 'node:buffer';

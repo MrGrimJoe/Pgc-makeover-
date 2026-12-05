@@ -23,4 +23,9 @@ export function applyTheme(choice: ThemeChoice): void {
   } else {
     document.documentElement.setAttribute('data-theme', choice);
   }
+  // The phone's status bar follows a chosen theme too; "system" keeps the two media-query values from index.html
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+    meta.dataset.system ??= meta.content;
+    meta.content = choice === 'system' ? meta.dataset.system : choice === 'dark' ? '#0F1522' : '#244C8A';
+  });
 }

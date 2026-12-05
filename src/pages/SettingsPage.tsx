@@ -1,3 +1,4 @@
+import { applyTheme, getStoredTheme } from '../lib/theme.ts';
 import { AcademicCard } from '../components/AcademicCard.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
@@ -51,6 +52,7 @@ const PreviewBubbles: React.FC = () => (
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUser, onProfileUpdated, onAccountDeleted, onLogout, onBack, onEditProfile, onOpenAdmin }) => {
   const userId = currentUser.user.id;
+  const [theme, setTheme] = useState(getStoredTheme);
   const layout = useLayout();
   const split = layout === 'desktop'; // two panes: section list and the chosen section
   const [section, setSection] = useState<SectionId>('privacy');
@@ -266,6 +268,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUser, onProfi
         </div>}
         {show('look') && <div role="group" aria-labelledby="grp-look" className="rise-in space-y-3" style={{ '--i': 2 } as React.CSSProperties}>
           <p id="grp-look" className="m-0 px-1 pt-2 text-[0.8rem] font-semibold uppercase tracking-wide text-[var(--muted,#5B6577)]">Appearance</p>
+        <section aria-labelledby="set-theme" className={card}>
+          <h2 id="set-theme" className={h2}>Theme</h2>
+          <p className="m-0 text-[0.866667rem] text-[var(--muted,#5B6577)]">System follows your phone. Your choice stays on this device.</p>
+          <div role="radiogroup" aria-labelledby="set-theme" className="flex gap-1 p-1 rounded-[10px] bg-[var(--tint,#EAF0FA)]">
+            {(['system', 'light', 'dark'] as const).map((t) => (
+              <button key={t} type="button" role="radio" aria-checked={theme === t} onClick={() => { applyTheme(t); setTheme(t); }}
+                className={`flex-1 min-h-[44px] rounded-[8px] border-0 text-[0.933333rem] font-semibold cursor-pointer ${theme === t ? 'bg-[var(--blue,#244C8A)] text-[var(--bg,#fff)]' : 'bg-transparent text-[var(--text,#17233A)]'}`}>
+                {t === 'system' ? 'System' : t === 'light' ? 'Light' : 'Dark'}
+              </button>
+            ))}
+          </div>
+        </section>
         <section aria-labelledby="set-bg" className={card}>
           <h2 id="set-bg" className={h2}>Chat background</h2>
           <p className="m-0 text-[0.866667rem] text-[var(--muted,#5B6577)]">Used in all your chats. It stays on this phone and is never uploaded.</p>

@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import worker from './worker/index.ts';
+import { localFetch } from './dev/fake-google.ts';
 import { createSqliteD1 } from './worker/db/sqlite-d1.ts';
 import { runMigrations } from './worker/db/migrate.ts';
 import { createMemoryR2Bucket } from './worker/db/r2-shim.ts';
@@ -96,7 +97,9 @@ async function startServer() {
       const webRequest = new Request(fullUrl, init);
 
       // Execute Cloudflare Worker fetch handler
-      const webResponse = await worker.fetch(webRequest, env);
+      // Without real Google credentials (local development only) sign-in goes through the local stand-in
+      const handle = isDev && env.GOOGLE_CLIENT_ID === 'PLACEHOLDER' ? localFetch : worker.fetch.bind(worker);
+      const webResponse = await handle(webRequest, env);
 
       // Write status
       res.status(webResponse.status);

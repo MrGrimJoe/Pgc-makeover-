@@ -1,4 +1,5 @@
 import worker from '../worker/index.ts';
+import { localFetch } from '../dev/fake-google.ts';
 import { createSqliteD1 } from '../worker/db/sqlite-d1.ts';
 import { createMemoryR2Bucket } from '../worker/db/r2-shim.ts';
 import { CAMPUSES } from '../shared/campuses.ts';
@@ -34,6 +35,9 @@ export interface CallResult {
   headers: Headers;
 }
 
+/** Same as worker.fetch, with sign-in answered by the local stand-in for Google. */
+const route = (req: Request, env: Env) => (new URL(req.url).pathname === '/api/auth/google' ? localFetch(req, env) : worker.fetch(req, env));
+
 export async function call(env: Env, method: string, path: string, opts: CallOptions = {}): Promise<CallResult> {
   const headers: Record<string, string> = { ...(opts.headers ?? {}) };
   if (opts.cookie) headers.Cookie = opts.cookie;
@@ -42,7 +46,7 @@ export async function call(env: Env, method: string, path: string, opts: CallOpt
     body = JSON.stringify(opts.json);
     headers['Content-Type'] = 'application/json';
   }
-  const res = await worker.fetch(new Request(`http://localhost:3000${path}`, { method, headers, body }), env);
+  const res = await route(new Request(`http://localhost:3000${path}`, { method, headers, body }), env);
   const text = await res.text();
   let json: any = null;
   try {
@@ -89,7 +93,7 @@ export async function seedUser(env: Env, id: string, username: string, opts: See
   return `session_id=sess_${id}`;
 }
 
-/** Runs the real OAuth flow (mock Google) with intent=signup and returns the sign-up ticket cookie. */
+/** Runs the real OAuth flow (local stand-in for Google) with intent=signup and returns the sign-up ticket cookie. */
 export async function startSignup(
   env: Env,
   opts: { sub?: string; email?: string; name?: string } = {}
@@ -97,7 +101,7 @@ export async function startSignup(
   const sub = opts.sub ?? 's1';
   const email = opts.email ?? 'stu.dent@gmail.com';
   const name = opts.name ?? 'Stu Dent';
-  const init = await worker.fetch(
+  const init = await localFetch(
     new Request(
       `http://localhost:3000/api/auth/google?mock=true&intent=signup&mock_sub=${encodeURIComponent(sub)}` +
         `&mock_email=${encodeURIComponent(email)}&mock_name=${encodeURIComponent(name)}`

@@ -1,3 +1,4 @@
+import './fixtures/packs.ts';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { makeEnv, call, seedUser } from './_helpers.ts';
 import { STICKER_PACKS } from '../shared/stickers.ts';

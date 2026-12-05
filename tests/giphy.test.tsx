@@ -1,4 +1,5 @@
 // @vitest-environment node
+import './fixtures/packs.ts';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { makeEnv, seedUser } from './_helpers.ts';
 import worker from '../worker/index.ts';

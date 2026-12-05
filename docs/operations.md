@@ -267,11 +267,7 @@ There is no automatic image or video scanner. Safety rests on reporting, blockin
 
 ## 10. Stickers, GIFs and the R2 free tier
 
-### Adding or changing bundled stickers
-See "Stickers and GIFs" in the README. In short: put images under `public/stickers/<pack>/`, run `npm run build:stickers`, commit `shared/stickers.ts` and `public/stickers/numbering.json`. Bundled stickers cost **no R2 storage and no R2 operations**: they are static assets served by the Worker with `Cache-Control: public, max-age=31536000, immutable`. The URL carries a short content hash (`?v=...`), so a replaced file is fetched fresh while unchanged ones stay cached.
-
-### Keys
-`app:<pack>/<number>` (checked against the shipped manifest) or `usr:<mediaId>` (checked against the sender's read rights; an uploaded sticker or GIF is also attached through `message_media`, `post_media` or `comment_media`, so retention and read rules are the same as for any attachment). Posts and comments that use an uploaded sticker keep it for as long as they exist; messages for 14 days.
+The app ships no bundled stickers. Stickers are uploads (`usr:<mediaId>`, checked against the sender's read rights and attached like any media) or GIPHY references (`giphy:<id>`).
 
 ### If you pass the R2 free tier
 The free tier covers 10 GB of storage and a monthly number of reads and writes. Where the numbers come from here: every uploaded photo, sticker, GIF, clip and thumbnail is one or two R2 writes and every view is a read (browsers cache for a day). Things to do, cheapest first:
